@@ -63,13 +63,14 @@ async function unwrap(res) {
   return res.status === 204 ? null : res.json()
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   const res = await fetch(path, {
     method,
     credentials: 'same-origin',
     headers: {
       'X-Client-Id': clientId,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })

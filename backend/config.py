@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import stacks
 
 APP_NAME = "Reforger Server Manager"
-APP_VERSION = "0.97.2"
+APP_VERSION = "0.98.0"
 
 # The password shipped in .env.example. Refusing to start with it (when exposed)
 # is what stops a "just ran docker compose up" box from facing the internet on
@@ -186,6 +186,9 @@ class Settings:
     ai_order_url: str = ""
     ai_order_model: str = ""
     ai_order_key: str = ""
+    # Optional second password for adding and deleting servers, from .env only
+    # (see hoster_key.py). Empty = off: anyone logged in may do both.
+    hoster_key: str = ""
     # Seconds a game server gets to shut down (and write its last save) before
     # Docker kills it. Was a fixed 30.
     instance_stop_timeout: int = 60
@@ -257,6 +260,7 @@ class Settings:
             ai_order_url=os.environ.get("AI_ORDER_URL", "").strip(),
             ai_order_model=os.environ.get("AI_ORDER_MODEL", "").strip(),
             ai_order_key=os.environ.get("AI_ORDER_KEY", "").strip(),
+            hoster_key=os.environ.get("HOSTER_KEY", "").strip(),
             instance_stop_timeout=_stop_timeout(os.environ.get("INSTANCE_STOP_TIMEOUT")),
         )
 
@@ -342,6 +346,17 @@ def startup_security_issues(
                 "ADMIN_PASSWORD is short (<12 chars) — use a strong password, "
                 "especially before exposing the GUI beyond localhost."
             )
+
+    if s.hoster_key and len(s.hoster_key) < 8:
+        warnings.append(
+            "HOSTER_KEY is short (<8 chars) — whoever can sign in may guess it, "
+            "and with it add and delete servers."
+        )
+    if s.hoster_key and s.hoster_key == s.admin_password:
+        warnings.append(
+            "HOSTER_KEY is the same as ADMIN_PASSWORD — then it locks nothing: "
+            "whoever can sign in knows it."
+        )
 
     wide = [str(n) for n in s.trusted_proxies if n.num_addresses > 1]
     if wide:

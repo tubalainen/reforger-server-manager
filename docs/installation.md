@@ -36,6 +36,7 @@ The application also enforces safer exposed defaults:
 - Session cookies are marked `Secure` behind HTTPS.
 - Set `TRUSTED_PROXIES` when using a reverse proxy so rate limiting sees the real client address. Name the proxy itself (an address or a container name), not its Docker network: that network's gateway is the host. The VPS compose files do this automatically (`caddy`, or `rsm-edge` behind the edge).
 - The GUI password can be changed from the GUI, under **System › Account**. It is stored hashed in that install's database and replaces `ADMIN_PASSWORD` from then on; changing it needs the current password, at least 12 characters, and logs out every other session. **Log out everywhere** on the same page ends every session, yours included.
+- Optional **hoster key**: set `HOSTER_KEY` in `.env` and the GUI asks for it before it adds a new server or deletes one. Whoever can sign in still runs, sets up and restarts the existing servers, but only whoever knows the key, normally whoever runs the machine, can add or remove servers. The key is never shown or changeable in the GUI, and five wrong keys within 10 minutes lock that address out of it for 15 minutes. Leave it empty to turn it off.
 - A forgotten GUI password is reset by whoever manages the machine: `sudo rsm reset-password` (add `--stack NAME` when there are several), or `docker exec -u app reforger-manager python manage.py reset-password`. The `ADMIN_PASSWORD` in that install's `.env` is then the password again, and everyone is logged out.
 
 ## Linux at home or on a LAN
@@ -273,6 +274,7 @@ RSM_COMPOSE=docker-compose.yaml' | sudo tee /etc/reforger-server-manager/stacks/
 
 - The stacks share the machine's network. On Linux the game servers use host networking, so port ranges must not overlap, and a game server can reach whatever listens on the host, including the other stacks' GUI login pages on `localhost`. Keep every GUI password strong.
 - Whoever administers the machine (shell or `sudo` access) still controls every stack; the separation is between the teams' GUIs.
+- To decide yourself how many servers each team runs, set a `HOSTER_KEY` in each stack's `.env` and keep it to yourself: the team admins can then use their servers but not add or delete any.
 - A browser keeps one set of cookies per host name, whatever the port. Since v0.67.0 each stack's login uses a cookie of its own, so signing in to one team's GUI no longer signs you out of another's on the same machine.
 
 ## The Server Supervisor
