@@ -69,6 +69,7 @@ from services.server_log import (  # noqa: F401
     _REGISTERED_ADDR_RE,
     STATE_ONLINE,
     STATE_STARTING,
+    parse_frame_stats,
     parse_public_address,
     parse_roster,
     parse_server_state,
@@ -1371,6 +1372,8 @@ def instance_stats(instance_id: int) -> dict:
         "roster": [],
         "server_fps": None,
         "server_mem_kb": None,
+        # The full -logStats line, parsed for the "nerd stats" panel (#126).
+        "perf": None,
         "cpu_percent": None,
         "mem_bytes": None,
         "mem_limit_bytes": None,
@@ -1413,6 +1416,8 @@ def instance_stats(instance_id: int) -> dict:
             stats["players"] = server["players"]
             stats["server_fps"] = server["fps"]
             stats["server_mem_kb"] = server["mem_kb"]
+        # The detailed per-frame figures for the nerd-stats panel (#126).
+        stats["perf"] = parse_frame_stats(log_lines)
         # If the authoritative count says the server is empty, trust it over any
         # stale join line whose matching "disconnected" aged out of the window.
         if stats["players"] == 0:

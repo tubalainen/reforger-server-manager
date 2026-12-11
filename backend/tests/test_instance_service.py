@@ -101,6 +101,98 @@ def test_parse_server_status_combines_separate_fps_and_player_lines():
     assert s == {"fps": 58.0, "mem_kb": 1000000, "players": 3}
 
 
+# The two real -logStats lines from issue #126 (12 players with per-client RTT,
+# and an empty server with no client tail).
+_FRAME_FULL = (
+    "  DEFAULT      : FPS: 59.9, frame time (avg: 16.7 ms, min: 3.0 ms, max: 48.0 ms, "
+    "mean: 16.8 ms, median: 16.8 ms), Mem: 2712416 kB, Player: 12, AI: 117, AIChar: 54, "
+    "Veh: 4 (15), Proj (S: 0, M: 0, G: 0 | 0), "
+    "Streaming(Dynam: 1244, Static: 18706, Disabled: 161 | New: 0, Del: 0, Bump: 16), "
+    "[C0], PktLoss: 0/100, Rtt: 14 ms, [C1], PktLoss: 0/100, Rtt: 5 ms, "
+    "[C7], PktLoss: 0/100, Rtt: 11 ms, [C4], PktLoss: 0/100, Rtt: 21 ms, "
+    "[C5], PktLoss: 0/100, Rtt: 13 ms, [C6], PktLoss: 0/100, Rtt: 10 ms, "
+    "[C3], PktLoss: 0/100, Rtt: 7 ms, [C8], PktLoss: 0/100, Rtt: 10 ms, "
+    "[C9], PktLoss: 0/100, Rtt: 15 ms, [C2], PktLoss: 0/100, Rtt: 6 ms, "
+    "[C10], PktLoss: 0/100, Rtt: 15 ms, [C11], PktLoss: 0/100, Rtt: 20 ms"
+)
+_FRAME_EMPTY = (
+    "  DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms, min: 14.4 ms, max: 19.6 ms, "
+    "mean: 16.7 ms, median: 16.5 ms), Mem: 2149908 kB, Player: 0, AI: 0, AIChar: 0, "
+    "Veh: 0 (0), Proj (S: 0, M: 0, G: 0 | 0), "
+    "Streaming(Dynam: 325, Static: 18761, Disabled: 79 | New: 0, Del: 0, Bump: 16)"
+)
+
+
+def test_parse_frame_stats_full_line():
+    p = instance_service.parse_frame_stats(_FRAME_FULL)
+    assert p["fps"] == 59.9
+    assert p["frame_time_ms"] == {
+        "avg": 16.7, "min": 3.0, "max": 48.0, "mean": 16.8, "median": 16.8
+    }
+    assert p["mem_kb"] == 2712416
+    assert p["players"] == 12
+    assert p["ai"] == 117
+    assert p["ai_char"] == 54
+    # The parenthesised value is vehicles spawned (per the wiki); the leading one
+    # is the server's own (undocumented) figure.
+    assert p["veh"] == {"spawned": 15, "other": 4}
+    assert p["proj"] == {"shells": 0, "missiles": 0, "grenades": 0, "total": 0}
+    assert p["streaming"] == {
+        "dynamic": 1244, "static": 18706, "disabled": 161,
+        "new": 0, "del": 0, "bump": 16,
+    }
+    assert len(p["clients"]) == 12
+    assert p["clients"][0] == {"id": 0, "pkt_loss": "0/100", "rtt_ms": 14}
+    assert p["clients"][-1] == {"id": 11, "pkt_loss": "0/100", "rtt_ms": 20}
+
+
+def test_parse_frame_stats_empty_server_has_no_clients():
+    p = instance_service.parse_frame_stats(_FRAME_EMPTY)
+    assert p["players"] == 0 and p["ai"] == 0 and p["ai_char"] == 0
+    assert p["veh"] == {"spawned": 0, "other": 0}
+    assert p["clients"] == []  # no [C#] tail on an empty server
+
+
+def test_parse_frame_stats_newest_line_wins():
+    # Both lines are detailed; the most recent frame is the one shown (#126).
+    p = instance_service.parse_frame_stats(_FRAME_FULL + "\n" + _FRAME_EMPTY + "\n")
+    assert p["players"] == 0 and p["clients"] == []
+
+
+def test_parse_frame_stats_none_without_a_detailed_line():
+    # A plain count line (no "frame time (") isn't a nerd-stats line.
+    assert instance_service.parse_frame_stats("FPS: 60.0, Mem: 900000 kB, Players: 7\n") is None
+    assert instance_service.parse_frame_stats("no stats here\n") is None
+
+
+def test_parse_frame_stats_ignores_config_echo():
+    # The startup config echo must never be read as a live sample (#85): only the
+    # real frame line's FPS/AI win, not maxFPS/aiLimit.
+    line = (
+        "  DEFAULT      : maxFPS: 99 aiLimit: 300 FPS: 60.0, frame time (avg: 10 ms), "
+        "Player: 2, AI: 5\n"
+    )
+    p = instance_service.parse_frame_stats(line)
+    assert p["fps"] == 60.0 and p["ai"] == 5 and p["players"] == 2
+
+
+def test_parse_frame_stats_partial_line_leaves_missing_groups_empty():
+    # An older/short build line: only avg frame time, no vehicles/proj/streaming.
+    p = instance_service.parse_frame_stats(
+        "FPS: 59.9, frame time (avg: 16.7 ms), Mem: 1190747 kB, Player: 12, AI: 40, Veh: 3\n"
+    )
+    assert p["frame_time_ms"] == {"avg": 16.7}
+    assert p["veh"] is None and p["proj"] is None and p["streaming"] is None
+    assert p["clients"] == []
+
+
+def test_parse_frame_stats_timestamp_from_log_pairs():
+    # Given (timestamp, line) pairs, the reading's own time comes back as `at`.
+    ts = datetime(2026, 7, 19, 19, 13, tzinfo=UTC)
+    p = instance_service.parse_frame_stats([(ts, _FRAME_EMPTY)])
+    assert p["at"] == ts.isoformat()
+
+
 def _names(roster):
     return [(p["player_num"], p["name"]) for p in roster]
 
@@ -1376,6 +1468,17 @@ def test_instance_stats_clears_roster_when_count_is_zero(monkeypatch):
     stats = instance_service.instance_stats(1)
     assert stats["players"] == 0
     assert stats["roster"] == []
+
+
+def test_instance_stats_includes_the_perf_line(monkeypatch):
+    # The nerd-stats panel reads stats["perf"], parsed from the server's -logStats
+    # line and wired through instance_stats (#126).
+    _stats_stubs(monkeypatch, _FRAME_FULL + "\n")
+    perf = instance_service.instance_stats(1)["perf"]
+    assert perf is not None
+    assert perf["players"] == 12
+    assert perf["ai_char"] == 54
+    assert len(perf["clients"]) == 12
 
 
 # --------------------------------------------------------------------------- #
