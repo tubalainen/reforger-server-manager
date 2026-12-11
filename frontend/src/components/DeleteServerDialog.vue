@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive } from 'vue'
 import { api } from '../api'
 import { formatBytes } from '../format'
+import { hosterKeyHeaders, hosterKeyRequired } from '../hosterKey'
 
 // Delete a server, offering to wipe its data from disk too rather than just drop
 // the container and orphan the folder (#131 follow-up). Shared by the Servers
@@ -11,7 +12,10 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'deleted'])
 
-const del = reactive({ data: null, purge: false, busy: false, error: '' })
+const del = reactive({
+  data: null, purge: false, busy: false, error: '',
+  needsKey: false, key: '',
+})
 const fmtBytes = (n) => formatBytes(n, { empty: 'empty' })
 
 // What is on disk, only the targets that actually hold something.
@@ -25,6 +29,7 @@ onMounted(() => {
   api(`/api/instances/${props.server.id}/data`)
     .then((d) => { del.data = d })
     .catch(() => { del.data = { items: [] } })
+  hosterKeyRequired().then((yes) => { del.needsKey = yes })
 })
 
 async function confirmDelete() {
@@ -32,7 +37,9 @@ async function confirmDelete() {
   del.error = ''
   try {
     const q = del.purge ? '?purge_data=true' : ''
-    await api(`/api/instances/${props.server.id}${q}`, { method: 'DELETE' })
+    await api(`/api/instances/${props.server.id}${q}`, {
+      method: 'DELETE', headers: hosterKeyHeaders(del.key),
+    })
     emit('deleted')
   } catch (e) {
     del.error = e.message
@@ -86,10 +93,23 @@ async function confirmDelete() {
               and cannot be recovered. Download the backups you want to keep first.
             </div>
           </template>
+
+          <!-- HOSTER_KEY in the host's .env: only the host may delete servers. -->
+          <div v-if="del.needsKey" class="mt-3">
+            <label for="deleteHosterKey" class="form-label small mb-1">Hoster key</label>
+            <input
+              id="deleteHosterKey" v-model="del.key" type="password" class="form-control"
+              autocomplete="new-password" @keyup.enter="del.key && confirmDelete()"
+            />
+            <div class="form-text">Deleting a server on this host needs the host's key.</div>
+          </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-outline-secondary" @click="emit('close')">Cancel</button>
-          <button class="btn btn-danger" :disabled="del.busy" @click="confirmDelete">
+          <button
+            class="btn btn-danger" :disabled="del.busy || (del.needsKey && !del.key)"
+            @click="confirmDelete"
+          >
             {{ del.busy ? 'Deleting…' : (del.purge ? 'Delete server & data' : 'Delete server') }}
           </button>
         </div>

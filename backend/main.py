@@ -13,6 +13,7 @@ import auth
 import backup_api
 import categories_api
 import config
+import hoster_key
 import instances_api
 import mod_templates_api
 import models
@@ -224,7 +225,8 @@ async def version(request: Request):
     public = {"name": config.APP_NAME, "auth_enabled": config.settings.auth_enabled}
     if not auth.session_username(request.cookies.get(auth.cookie_name())):
         return public
-    return {**public, "version": config.APP_VERSION, "repo_url": REPO_URL}
+    return {**public, "version": config.APP_VERSION, "repo_url": REPO_URL,
+            "hoster_key_required": hoster_key.required()}
 
 
 # The SPA, when a built frontend is present (i.e. in the image).

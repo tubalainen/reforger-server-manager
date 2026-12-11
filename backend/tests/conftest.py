@@ -34,6 +34,8 @@ def client(monkeypatch):
     monkeypatch.setattr(docker_service, "find_containers", lambda *a, **k: [])
 
     auth._attempts.clear()
+    import hoster_key
+    hoster_key.reset()
     with TestClient(main.app) as c:
         yield c
 

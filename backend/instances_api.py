@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import auth
+import hoster_key
 from services import (
     ai_client,
     docker_service,
@@ -168,7 +169,7 @@ async def summary(_user: str = Depends(auth.require_session)):
     return await asyncio.to_thread(instance_service.instances_summary)
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[Depends(hoster_key.require)])
 async def create_instance(body: CreateInstance, _user: str = Depends(auth.require_session)):
     try:
         inst, parked = await asyncio.to_thread(
@@ -436,7 +437,7 @@ async def redownload_mods(
     return {**view, **result}
 
 
-@router.delete("/{instance_id}", status_code=204)
+@router.delete("/{instance_id}", status_code=204, dependencies=[Depends(hoster_key.require)])
 async def delete(
     instance_id: int,
     purge_data: bool = False,

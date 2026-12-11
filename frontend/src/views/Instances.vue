@@ -8,6 +8,7 @@ import Sparkline from '../components/Sparkline.vue'
 import StageBadge from '../components/StageBadge.vue'
 import { startServerFilesDownload } from '../jobs'
 import { groupByStage, versionOptions } from '../stages'
+import { hosterKeyHeaders, hosterKeyRequired } from '../hosterKey'
 import { formatBytes, formatUptime } from '../format'
 import { attentionItems, branchLabel, modsDownload } from '../overview'
 import { serverStatus } from '../status'
@@ -38,6 +39,8 @@ const create = reactive({
   name: '', template_id: null, template_version: null, branch: 'stable',
   customPorts: false, game_port: null, a2s_port: null, rcon_port: null,
   busy: false, error: '',
+  // HOSTER_KEY in the host's .env: then only the host may add servers.
+  needsKey: false, key: '',
 })
 let poll = null
 
@@ -209,7 +212,9 @@ async function openCreate() {
   create.name = ''
   create.branch = 'stable'
   create.error = ''
-  await loadTemplates()
+  create.key = ''
+  const [needsKey] = await Promise.all([hosterKeyRequired(), loadTemplates()])
+  create.needsKey = needsKey
   // Prod first (#223): a golden template is the usual start for a new server.
   create.template_id = groupByStage(templates.value)[0]?.items[0]?.id ?? null
   create.template_version = null
@@ -228,12 +233,15 @@ async function submitCreate() {
       body.a2s_port = create.a2s_port
       body.rcon_port = create.rcon_port
     }
-    const made = await api('/api/instances', { method: 'POST', body })
+    const made = await api('/api/instances', {
+      method: 'POST', body, headers: hosterKeyHeaders(create.key),
+    })
     // The id this server was given may have belonged to a deleted one whose data
     // was kept. It has been moved out of the way rather than adopted — say where
     // it went, or its owner would never find it again (#187).
     orphanedData.value = made.orphaned_data || ''
     showCreate.value = false
+    create.key = ''
     await load()
   } catch (e) {
     create.error = e.message
@@ -548,13 +556,21 @@ onUnmounted(() => clearInterval(poll))
                   <input v-model.number="create.rcon_port" type="number" class="form-control" placeholder="19999" />
                 </div>
               </div>
+              <div v-if="create.needsKey" class="mt-3">
+                <label for="createHosterKey" class="form-label">Hoster key</label>
+                <input
+                  id="createHosterKey" v-model="create.key" type="password" class="form-control"
+                  autocomplete="new-password"
+                />
+                <div class="form-text">Adding a server on this host needs the host's key.</div>
+              </div>
             </template>
           </div>
           <div class="modal-footer">
             <button class="btn btn-outline-secondary" @click="showCreate = false">Cancel</button>
             <button
               class="btn btn-primary"
-              :disabled="!hasTemplates || create.busy || !create.name.trim()"
+              :disabled="!hasTemplates || create.busy || !create.name.trim() || (create.needsKey && !create.key)"
               @click="submitCreate"
             >
               {{ create.busy ? 'Creating…' : 'Create' }}
