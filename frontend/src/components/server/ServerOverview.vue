@@ -4,6 +4,8 @@ import { api } from '../../api'
 import { formatBytes, formatUptime } from '../../format'
 import { isErrorLine } from '../../log'
 import { serverSeries, tabParams } from '../../server'
+import { perfClients, perfGroups } from '../../perfStats'
+import CollapsibleCard from '../CollapsibleCard.vue'
 import Sparkline from '../Sparkline.vue'
 import ModDownloadProgress from './ModDownloadProgress.vue'
 
@@ -69,6 +71,19 @@ onMounted(async () => {
 })
 
 const restartTimes = computed(() => (props.inst.restart_times || []).join(', ') || 'none')
+
+// "Nerd stats" (#126): the detailed figures from the server's -logStats line,
+// folded away until asked for. Hover any value for what it means.
+const showNerd = ref(false)
+const nerdGroups = computed(() => perfGroups(props.stats?.perf))
+const nerdClients = computed(() => perfClients(props.stats?.perf))
+// How old the reading is, so a frozen panel on a hung server is obvious. Stats
+// re-poll every 5 s, which re-renders this, so no separate clock is needed.
+const nerdAge = computed(() => {
+  const at = props.stats?.perf?.at
+  if (!at) return null
+  return Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1000))
+})
 </script>
 
 <template>
@@ -169,6 +184,62 @@ const restartTimes = computed(() => (props.inst.restart_times || []).join(', ') 
         </div>
       </div>
     </div>
+
+    <!-- Nerd stats (#126): the server's own per-frame figures, on demand. -->
+    <CollapsibleCard
+      v-if="running && nerdGroups.length"
+      v-model="showNerd"
+      title="Nerd stats"
+      summary="per-frame engine figures"
+    >
+      <p class="small text-secondary mb-3">
+        Read from the server's own <code>-logStats</code> output<span v-if="nerdAge != null">, {{ nerdAge }}s ago</span>.
+        Hover a value for what it means.
+      </p>
+      <div class="row g-3">
+        <div v-for="g in nerdGroups" :key="g.title" class="col-sm-6">
+          <div class="small text-secondary fw-semibold mb-1">{{ g.title }}</div>
+          <dl class="rsm-facts small mb-0">
+            <div v-for="r in g.rows" :key="r.label" :title="r.title">
+              <dt>{{ r.label }}</dt>
+              <dd class="rsm-num">{{ r.value }}</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+
+      <div v-if="nerdClients.length" class="mt-3">
+        <div class="small text-secondary fw-semibold mb-1">
+          Network · per client
+          <span
+            class="rsm-net-note"
+            title="These per-client figures are not in Bohemia's documentation. The [C#] index is the engine's connection slot; the log does not tie it to a player name."
+          >(?)</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm small mb-0">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th title="RTT: round-trip time (ping) to this connection, in milliseconds. Lower is better.">
+                  RTT
+                </th>
+                <th title="PktLoss: the packet-loss figure the server prints for this connection, shown exactly as it logs it (e.g. 0/100).">
+                  PktLoss
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in nerdClients" :key="c.id">
+                <td>C{{ c.id }}</td>
+                <td class="rsm-num">{{ c.rtt_ms }} ms</td>
+                <td class="rsm-num">{{ c.pkt_loss }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </CollapsibleCard>
   </div>
 </template>
 
@@ -202,5 +273,10 @@ const restartTimes = computed(() => (props.inst.restart_times || []).join(', ') 
 .rsm-facts dd {
   margin: 0;
   text-align: right;
+}
+
+.rsm-net-note {
+  cursor: help;
+  color: var(--bs-secondary-color);
 }
 </style>

@@ -714,7 +714,10 @@ const faq = [
             switching is one click and keeps you on the same tab. The page has five tabs:
             <em>Overview</em> (players, FPS, CPU — a real 0–100% of the whole machine — and
             memory, each with a line for the last hour; the latest console lines; restart
-            schedule and last backup), <em>Console</em> (the live log with an errors-only
+            schedule and last backup; and a fold-out <em>Nerd stats</em> panel with the
+            server's own per-frame figures — frame-time spread, AI, vehicles, projectiles,
+            streaming and each connection's ping and packet loss — every value explained on
+            hover), <em>Console</em> (the live log with an errors-only
             filter, and the log and crash files to download), <em>Players</em>,
             <em>Saves</em> (backups and the saved game on disk) and <em>Settings</em> (name,
             game version, template, ports, restart behaviour and schedule, clearing mods and

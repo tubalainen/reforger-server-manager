@@ -31,6 +31,7 @@ A four-part series on YouTube, recorded on a real install ([the whole playlist](
 - Ask an AI what a server error means — optionally a local [Ollama](docs/installation.md#ai-error-explanations-with-ollama-optional) on a 4 GB GPU.
 - Download and update server files through SteamCMD with live progress.
 - Start, stop, restart, monitor, and inspect live logs from the browser.
+- See connected players by name, and open a **Nerd stats** panel for the server's own per-frame figures — frame time, AI, vehicles, projectiles, streaming and each connection's ping and packet loss.
 - Schedule restarts and optionally update or restart servers when new builds are detected.
 - Back up and restore every server template and mod list as one file.
 - Back up, download and restore each server's saved world, including one written under a template the server no longer runs — or force a combination the manager would refuse.

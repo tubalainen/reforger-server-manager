@@ -259,3 +259,96 @@ def parse_server_status(log_text: str) -> dict | None:
     if fps is None and mem_kb is None and players is None:
         return None
     return {"fps": fps, "mem_kb": mem_kb, "players": players}
+
+
+# ---- The full -logStats performance line ("nerd stats", #126) --------------
+# The official wiki documents this line (Arma Reforger: Startup Parameters,
+# "logStats", v1.3.0):
+#   FPS: <f>, frame time (avg: <f> ms, min: <f> ms, max: <f> ms), Mem: <i> kB,
+#   Player: <i>, AI: <i>, Veh: <i> (<i>), Proj (S: <i>, M: <i>, G: <i> | <i>), …
+# where the parenthesised Veh value is vehicles spawned, and Proj is active
+# shells/missiles/grenades with the total after the bar. Newer server builds add
+# fields the 1.3 docs don't cover — AIChar, mean/median frame times, a
+# Streaming(…) block (in place of RplItems), and a per-connection [C#] PktLoss/
+# Rtt tail — which the UI labels from the engine's own output and marks as not
+# documented. Unlike parse_server_status (newest value per field, across lines),
+# every value here must come from the SAME frame to be coherent, so we parse the
+# single newest line carrying the detailed "frame time (" group. Each group is
+# optional; a build that omits one simply leaves it out, and nothing raises. The
+# word-boundary lookbehinds keep the startup CONFIG echo (maxFPS, aiLimit) from
+# being read as a live sample (#85).
+_FRAME_LINE_RE = re.compile(r"frame time\s*\(")
+_FRAME_TIME_GROUP_RE = re.compile(r"frame time\s*\(([^)]*)\)")
+_FRAME_TIME_FIELD_RE = re.compile(r"(?<![A-Za-z])(avg|min|max|mean|median):\s*([\d.]+)\s*ms")
+_AI_RE = re.compile(r"(?<![A-Za-z])AI:\s*(\d+)")
+_AICHAR_RE = re.compile(r"(?<![A-Za-z])AIChar:\s*(\d+)")
+_VEH_RE = re.compile(r"(?<![A-Za-z])Veh:\s*(\d+)\s*\((\d+)\)")
+_PROJ_RE = re.compile(r"Proj\s*\(\s*S:\s*(\d+),\s*M:\s*(\d+),\s*G:\s*(\d+)\s*\|\s*(\d+)\s*\)")
+_STREAMING_RE = re.compile(
+    r"Streaming\(\s*Dynam:\s*(\d+),\s*Static:\s*(\d+),\s*Disabled:\s*(\d+)\s*\|"
+    r"\s*New:\s*(\d+),\s*Del:\s*(\d+),\s*Bump:\s*(\d+)\s*\)"
+)
+_CLIENT_RE = re.compile(r"\[C(\d+)\],\s*PktLoss:\s*(\d+/\d+),\s*Rtt:\s*(\d+)\s*ms")
+
+
+def parse_frame_stats(log) -> dict | None:
+    """The newest full -logStats performance line, parsed for the nerd-stats
+    panel (#126). Returns None when the log has no detailed stats line.
+
+    `log` is the log text, or (timestamp, line) pairs as current_run_log_lines
+    returns them — with timestamps the reading's own time comes back as `at`, so
+    the UI can show how fresh it is. Only the fields the line actually carries are
+    filled; the rest are None (or {}/[] for the grouped ones).
+    """
+    pairs = ((None, line) for line in log.splitlines()) if isinstance(log, str) else log
+    newest = newest_ts = None
+    for ts, line in pairs:
+        if _FPS_RE.search(line) and _FRAME_LINE_RE.search(line):
+            newest, newest_ts = line, ts
+    if newest is None:
+        return None
+
+    out: dict = {"at": newest_ts.isoformat() if newest_ts else None}
+    m = _FPS_RE.search(newest)
+    out["fps"] = float(m.group(1)) if m else None
+
+    frame_time: dict[str, float] = {}
+    gm = _FRAME_TIME_GROUP_RE.search(newest)
+    if gm:
+        for label, value in _FRAME_TIME_FIELD_RE.findall(gm.group(1)):
+            frame_time[label] = float(value)
+    out["frame_time_ms"] = frame_time
+
+    m = _MEM_RE.search(newest)
+    out["mem_kb"] = int(m.group(1)) if m else None
+    m = _PLAYERS_STAT_RE.search(newest)
+    out["players"] = int(m.group(1)) if m else None
+    m = _AI_RE.search(newest)
+    out["ai"] = int(m.group(1)) if m else None
+    m = _AICHAR_RE.search(newest)
+    out["ai_char"] = int(m.group(1)) if m else None
+
+    m = _VEH_RE.search(newest)
+    # Documented: the parenthesised value is vehicles spawned. The leading number
+    # is the server's own figure, not covered by the 1.3 docs.
+    out["veh"] = {"spawned": int(m.group(2)), "other": int(m.group(1))} if m else None
+
+    m = _PROJ_RE.search(newest)
+    out["proj"] = (
+        {"shells": int(m.group(1)), "missiles": int(m.group(2)),
+         "grenades": int(m.group(3)), "total": int(m.group(4))}
+        if m else None
+    )
+
+    m = _STREAMING_RE.search(newest)
+    out["streaming"] = (
+        {"dynamic": int(m.group(1)), "static": int(m.group(2)), "disabled": int(m.group(3)),
+         "new": int(m.group(4)), "del": int(m.group(5)), "bump": int(m.group(6))}
+        if m else None
+    )
+
+    out["clients"] = [
+        {"id": int(cid), "pkt_loss": loss, "rtt_ms": int(rtt)}
+        for cid, loss, rtt in _CLIENT_RE.findall(newest)
+    ]
+    return out
