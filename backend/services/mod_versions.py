@@ -226,7 +226,8 @@ def config_mod_ids(cfg: dict, unlocked: bool = False) -> list[str]:
 
 
 def pin_versions(cfg: dict, mode: str, installed: dict[str, str],
-                 latest: dict[str, str | None] | None = None) -> dict:
+                 latest: dict[str, str | None] | None = None,
+                 held: dict[str, dict] | None = None) -> dict:
     """Write an exact version into every unlocked mod of a rendered config.
 
     Edits `cfg` in place and returns what happened, per mod id:
@@ -234,18 +235,36 @@ def pin_versions(cfg: dict, mode: str, installed: dict[str, str],
      "unpinned": [...]} where "latest" are mods not on disk yet that the update
     pinned to the Workshop release, and "unpinned" are mods left without a
     version (not on disk and no Workshop answer): those download the latest.
+
+    `held` (#270): mods held back at a version that worked, because the release
+    after it stopped the server ({id: {"version": worked, "bad": stopped it,
+    "name": ...}}). An update keeps such a mod at the version that worked while
+    the Workshop still offers the release that stopped it; a newer release is
+    tried. A held mod the template does not list (a dependency the server found
+    by itself) is added, so the server cannot pick the bad release on its own.
+    Only with `held` does the report carry a "held" list.
     """
     latest = latest or {}
+    held = held or {}
     report = {"locked": [], "frozen": [], "updated": [], "latest": [], "unpinned": []}
+    if held:
+        report["held"] = []
+    listed: set[str] = set()
     for m in config_mods(cfg):
         mid = normalize_asset_id(str(m.get("modId") or ""))
         if not mid:
             continue
+        listed.add(mid)
         if m.get("version"):
             report["locked"].append(mid)
             continue
         have = installed.get(mid)
         want = latest.get(mid) if mode == MODE_UPDATE else None
+        hold = held.get(mid)
+        if hold and hold.get("version") and mode == MODE_UPDATE and want in (None, hold.get("bad")):
+            m["version"] = hold["version"]
+            report["held"].append(mid)
+            continue
         if want:
             m["version"] = want
             if have and have != want:
@@ -261,6 +280,17 @@ def pin_versions(cfg: dict, mode: str, installed: dict[str, str],
             report["frozen"].append(mid)
         else:
             report["unpinned"].append(mid)
+    for mid, hold in held.items():
+        if mid in listed or not hold.get("version"):
+            continue
+        if mode == MODE_UPDATE and latest.get(mid) and latest[mid] != hold.get("bad"):
+            continue  # a newer release than the one that failed: let it be tried
+        game = cfg.setdefault("game", {})
+        if not isinstance(game.get("mods"), list):
+            game["mods"] = []
+        game["mods"].append({"modId": mid, "name": hold.get("name") or mid,
+                             "version": hold["version"]})
+        report["held"].append(mid)
     return report
 
 
@@ -271,9 +301,9 @@ def summarise(report: dict) -> str:
         changes = ", ".join(f"{mid} {old} -> {new}" for mid, old, new in report["updated"][:5])
         more = len(report["updated"]) - 5
         parts.append(f"{len(report['updated'])} updated ({changes}{f', +{more} more' if more > 0 else ''})")
-    for key, label in (("frozen", "kept"), ("locked", "locked"),
+    for key, label in (("held", "held back"), ("frozen", "kept"), ("locked", "locked"),
                        ("latest", "new"), ("unpinned", "left to the server")):
-        if report[key]:
+        if report.get(key):
             parts.append(f"{len(report[key])} {label}")
     return ", ".join(parts) or "no mods"
 

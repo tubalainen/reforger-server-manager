@@ -430,3 +430,54 @@ def test_upgrading_ticks_the_box_for_servers_that_already_restart_daily():
     assert rows == {"nightly": True, "adhoc": False}
     with engine.connect() as conn:
         assert "mod_auto_update" in {r[1] for r in conn.execute(text("PRAGMA table_info(instance)"))}
+
+
+# --------------------------------------------------------------------------- #
+# Held back (#270)
+# --------------------------------------------------------------------------- #
+
+DEP = "62A668F513428630"
+
+
+def test_no_holds_gives_the_same_report_and_config_as_before():
+    for mode, latest in ((mod_versions.MODE_FREEZE, None),
+                         (mod_versions.MODE_UPDATE, {A: "1.1", B: "2.0"})):
+        a = _cfg({"modId": A}, {"modId": B}, {"modId": LOCKED, "version": "0.9"})
+        b = _cfg({"modId": A}, {"modId": B}, {"modId": LOCKED, "version": "0.9"})
+        ra = mod_versions.pin_versions(a, mode, {A: "1.0"}, latest)
+        rb = mod_versions.pin_versions(b, mode, {A: "1.0"}, latest, held={})
+        assert ra == rb and a == b and "held" not in ra
+
+
+def test_update_keeps_a_held_mod_while_the_bad_release_is_current():
+    cfg = _cfg({"modId": A}, {"modId": B})
+    held = {A: {"version": "1.0", "bad": "1.1"}}
+    report = mod_versions.pin_versions(
+        cfg, mod_versions.MODE_UPDATE, {A: "1.1", B: "2.0"}, {A: "1.1", B: "2.1"}, held)
+    mods = {m["modId"]: m for m in cfg["game"]["mods"]}
+    assert mods[A]["version"] == "1.0" and mods[B]["version"] == "2.1"
+    assert report["held"] == [A]
+    assert "1 held back" in mod_versions.summarise(report)
+
+
+def test_a_newer_release_than_the_bad_one_is_tried():
+    cfg = _cfg({"modId": A})
+    report = mod_versions.pin_versions(
+        cfg, mod_versions.MODE_UPDATE, {A: "1.0"}, {A: "1.2"}, {A: {"version": "1.0", "bad": "1.1"}})
+    assert cfg["game"]["mods"][0]["version"] == "1.2"
+    assert report["held"] == [] and report["updated"] == [(A, "1.0", "1.2")]
+
+
+def test_a_held_dependency_the_template_does_not_list_is_pinned():
+    cfg = _cfg({"modId": A})
+    held = {DEP: {"version": "8.4.0", "bad": "9.0.2", "name": "WCS_Scopes"}}
+    for mode, latest in ((mod_versions.MODE_FREEZE, None),
+                         (mod_versions.MODE_UPDATE, {A: "1.0", DEP: "9.0.2"})):
+        c = _cfg({"modId": A})
+        report = mod_versions.pin_versions(c, mode, {A: "1.0", DEP: "9.0.2"}, latest, held)
+        assert c["game"]["mods"][-1] == {"modId": DEP, "name": "WCS_Scopes", "version": "8.4.0"}
+        assert report["held"] == [DEP]
+    # A newer release of the dependency: not pinned, the server takes it.
+    report = mod_versions.pin_versions(cfg, mod_versions.MODE_UPDATE, {A: "1.0"},
+                                       {A: "1.0", DEP: "9.1.0"}, held)
+    assert [m["modId"] for m in cfg["game"]["mods"]] == [A] and report["held"] == []

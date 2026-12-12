@@ -33,6 +33,7 @@ from services import (
     instance_service,
     onboarding,
     player_history,
+    test_boot,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -139,6 +140,9 @@ async def _crash_monitor():
                     await asyncio.to_thread(
                         docker_service.remove_exited, docker_service.ROLE_STEAMCMD
                     )
+                    # A test boot the last manager left running (#270): its
+                    # thread is gone, so nothing would ever remove it.
+                    await asyncio.to_thread(test_boot.remove_leftovers)
                     steamcmd_cleaned = True
                 if not exposure_checked:
                     # Say it in the log too, not only in the GUI (v0.64.1). Asked
