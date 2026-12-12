@@ -55,6 +55,10 @@ CPU_SHARES = 128
 TIMEOUT_SECONDS = 900
 POLL_SECONDS = 3
 FATAL_GRACE_SECONDS = 30
+# A server whose log stops growing before it is online hangs: seen on a real
+# host with a broken mod file, at full CPU and no new line for good.
+STALL_SECONDS = 300
+LAST_LINES = 8
 RESULT_FILE = "result.json"
 
 _lock = threading.Lock()
@@ -312,6 +316,8 @@ def _run(inst: Instance, cfg: dict) -> None:
         verdict, log = _wait(iid, base / "profile", started)
         data["seconds"] = round(time.monotonic() - started)
         data["result"] = verdict
+        if verdict in ("stalled", "stopped", "timeout") and log is not None:
+            data["last_lines"] = last_lines(log.read_text(encoding="utf-8-sig", errors="replace"))
         if verdict == "failed" and log is not None:
             text = log.read_text(encoding="utf-8-sig", errors="replace")
             parsed = mod_failures_log.parse(text)
@@ -328,10 +334,19 @@ def _run(inst: Instance, cfg: dict) -> None:
     _finish(iid, data)
 
 
+def last_lines(text: str) -> list[str]:
+    """The log's last lines, without the noise every start prints."""
+    keep = [line.rstrip() for line in text.splitlines()
+            if line.strip() and "RESOURCES" not in line and "(W)" not in line]
+    return keep[-LAST_LINES:]
+
+
 def _wait(instance_id: int, profile: Path, started: float) -> tuple[str, Path | None]:
-    """online, failed, stopped (the container ended without a verdict),
-    cancelled or timeout."""
+    """passed, failed, stalled (the log stopped growing), stopped (the
+    container ended without a verdict), cancelled or timeout."""
     fatal_since = None
+    log = None
+    size, grew = -1, time.monotonic()
     while time.monotonic() - started < TIMEOUT_SECONDS:
         time.sleep(POLL_SECONDS)
         if instance_id in _cancelled:
@@ -347,6 +362,10 @@ def _wait(instance_id: int, profile: Path, started: float) -> tuple[str, Path | 
         parsed = mod_failures_log.parse(text) if text else None
         if parsed and parsed["online"]:
             return "passed", log
+        if len(text) != size:
+            size, grew = len(text), time.monotonic()
+        elif log is not None and time.monotonic() - grew > STALL_SECONDS:
+            return "stalled", log
         try:
             c = docker_service.get_client().containers.get(_container_name(instance_id))
             running = c.status == "running"
@@ -358,5 +377,5 @@ def _wait(instance_id: int, profile: Path, started: float) -> tuple[str, Path | 
                 return "failed", log
         elif not running and time.monotonic() - started > 10:
             return "stopped", log
-    return "timeout", None
+    return "timeout", log
 

@@ -73,7 +73,8 @@ class _Container:
 
 
 class _Containers:
-    def __init__(self, log_text, base):
+    def __init__(self, log_text, base, status="exited"):
+        self.status = status
         self.log_text = log_text
         self.base = base
         self.created = []
@@ -84,7 +85,7 @@ class _Containers:
         log = self.base / "profile" / "logs" / "logs_2026-12-12_12-00-00"
         log.mkdir(parents=True, exist_ok=True)
         (log / "console.log").write_text(self.log_text)
-        self.current = _Container("exited")
+        self.current = _Container(self.status)
         return self.current
 
     def get(self, name):
@@ -126,8 +127,8 @@ def boot(monkeypatch):
     monkeypatch.setattr(instance_service, "_launch_of", lambda c: None)
     monkeypatch.setattr(test_boot.Session, "get", lambda self, model, key: Inst, raising=False)
 
-    def go(log_text):
-        containers = _Containers(log_text, base)
+    def go(log_text, status=None):
+        containers = _Containers(log_text, base, status or "exited")
         monkeypatch.setattr(docker_service, "get_client", lambda: type(
             "C", (), {"containers": containers})())
         test_boot._current = {"instance_id": iid, "name": "Everon",
@@ -204,3 +205,14 @@ def test_api_test_boot_needs_docker(client):
     _login(client)
     r = client.post("/api/instances/1/test-boot")
     assert r.status_code in (404, 409)
+
+
+def test_a_test_server_whose_log_stops_growing_counts_as_hanging(boot, monkeypatch):
+    # Seen on a real host: a broken mod file left the server at full CPU, silent.
+    clock = iter(range(0, 100000, 50))
+    monkeypatch.setattr(test_boot.time, "monotonic", lambda: next(clock))
+    _containers, res = boot("12:00:01.000 ENGINE       : Addon dirs:\n"
+                            "12:00:02.000  RESOURCES (E): Wrong GUID/name for resource\n",
+                            status="running")
+    assert res["result"] == "stalled"
+    assert res["last_lines"] == ["12:00:01.000 ENGINE       : Addon dirs:"]

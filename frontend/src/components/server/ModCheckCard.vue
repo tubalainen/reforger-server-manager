@@ -120,6 +120,10 @@ const events = computed(() => (info.value?.events || []).slice(0, 5))
           <ul v-if="result.missing?.length" class="mb-0 mt-1">
             <li v-for="m in result.missing" :key="m.modId">{{ missingText(m) }}</li>
           </ul>
+          <details v-if="result.last_lines?.length" class="mt-1">
+            <summary>The log's last lines</summary>
+            <pre class="small mb-0 mt-1 text-wrap">{{ result.last_lines.join('\n') }}</pre>
+          </details>
         </div>
         <div v-if="finished" class="text-body-secondary mb-2">Last test: {{ finished }}</div>
       </template>

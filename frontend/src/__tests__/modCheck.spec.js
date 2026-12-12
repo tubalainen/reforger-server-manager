@@ -31,3 +31,9 @@ describe('texts', () => {
     expect(missingText({ name: 'B', dependency: true })).toBe('B: needed by a mod, not downloaded')
   })
 })
+
+describe('a hanging test server', () => {
+  it('says it hangs', () => {
+    expect(testBootSummary({ result: 'stalled' })).toMatch(/^The test server stopped writing its log/)
+  })
+})

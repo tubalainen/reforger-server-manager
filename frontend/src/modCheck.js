@@ -36,6 +36,11 @@ export function testBootSummary(result) {
         `${(result.missing?.length || 0) === 1 ? 'is' : 'are'} not on this server's disk at ` +
         'the version it would run. Start the server once so it downloads them, then test again.'
       )
+    case 'stalled':
+      return (
+        'The test server stopped writing its log before it came online: it hangs. ' +
+        'A broken or half-downloaded mod file does this; Redownload and bake fetches the mods afresh.'
+      )
     case 'stopped':
       return 'The test server stopped before it came online, and its log names no error.'
     case 'timeout':
