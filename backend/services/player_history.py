@@ -191,16 +191,44 @@ def _read_file(session: Session, cursor: PlayerLogCursor, path: Path, server_nam
     return len(data)
 
 
+def _close_cursor(session: Session, cursor: PlayerLogCursor, server_name: str) -> None:
+    """The log is gone (cleared, its server deleted) or no longer read: end
+    whoever it left on at its last line, and read it no more."""
+    state = json.loads(cursor.state) if cursor.state else {}
+    tracker = player_log.PlayerTracker(record=True, state=state.get("tracker"))
+    clock = _Clock(state.get("clock"))
+    tracker.close_all(clock.last or tracker.last_at)
+    changed, events = tracker.drain()
+    if changed or events:
+        _store(session, cursor, server_name, changed, events)
+    cursor.state = json.dumps({"tracker": tracker.to_state(), "clock": clock.to_state()})
+    cursor.finished = True
+    session.add(cursor)
+
+
+def _close_orphans(session: Session, root: Path, names: dict, only_gone: bool) -> None:
+    for cursor in session.exec(select(PlayerLogCursor).where(
+            PlayerLogCursor.finished == False)).all():  # noqa: E712
+        path = root / str(cursor.instance_id) / "profile" / cursor.path
+        if only_gone and path.exists():
+            continue
+        _close_cursor(session, cursor, names.get(cursor.instance_id,
+                                                 f"Server {cursor.instance_id}"))
+    session.commit()
+
+
 def ingest(budget: int = READ_BUDGET_BYTES) -> int:
     """Read on in every server's console logs. Returns the bytes read."""
-    if not enabled():
-        return 0
     root = Path(config.settings.data_dir) / "instances"
-    if not root.is_dir():
+    with Session(get_engine()) as session:
+        names = {i.id: i.name for i in session.exec(select(Instance)).all()}
+        # A log that went away before it was read to the end, or the history
+        # turned off: nothing will ever say those players left.
+        _close_orphans(session, root, names, only_gone=enabled())
+    if not enabled() or not root.is_dir():
         return 0
     used = 0
     with Session(get_engine()) as session:
-        names = {i.id: i.name for i in session.exec(select(Instance)).all()}
         cursors = {(c.instance_id, c.path): c
                    for c in session.exec(select(PlayerLogCursor)).all()}
         for idir in sorted(root.iterdir(), key=lambda p: p.name):
@@ -439,6 +467,16 @@ CSV_COLUMNS = ("server_name", "name", "connected_at", "disconnected_at", "second
                "identity_id", "be_guid", "player_id", "faction")
 
 
+def _cell(value) -> str:
+    """A CSV cell that a spreadsheet will not run: player names are free text,
+    and one starting with = + - @ would be read as a formula."""
+    if value is None:
+        return ""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def export_csv(**filters) -> str:
     now = datetime.now(UTC)
     with Session(get_engine()) as session:
@@ -448,7 +486,7 @@ def export_csv(**filters) -> str:
     writer.writerow(CSV_COLUMNS)
     for r in rows:
         view = _session_view(r, now)
-        writer.writerow(["" if view[c] is None else view[c] for c in CSV_COLUMNS])
+        writer.writerow([_cell(view[c]) for c in CSV_COLUMNS])
     return buf.getvalue()
 
 

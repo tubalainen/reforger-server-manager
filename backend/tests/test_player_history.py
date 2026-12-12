@@ -158,3 +158,37 @@ def test_a_kick_from_the_manager_lands_on_the_session(instances_root):
     player_history.note_action(iid, "kick", "Kicked from the manager", player_id=1)
     events = player_history.player(UUID_A)["events"]
     assert events[-1]["kind"] == "kick"
+
+
+def test_a_log_cleared_while_players_are_on_closes_their_sessions(instances_root):
+    # A clean start after a template switch, or deleting a server with its data,
+    # removes the log: nothing will ever say the player left.
+    iid = _server()
+    path = _log(instances_root, iid, "2026-12-10_20-38-53", JOIN_A + ["20:50:00.000 DEFAULT      : last"])
+    player_history.ingest()
+    assert player_history.sessions()["sessions"][0]["online"] is True
+    shutil.rmtree(path.parent)
+    player_history.ingest()
+    [s] = player_history.sessions()["sessions"]
+    assert (s["online"], s["end_reason"]) == (False, "server_stopped")
+    assert s["disconnected_at"] == "2026-12-10T20:50:00+00:00"
+
+
+def test_turning_it_off_closes_who_is_on(instances_root, monkeypatch):
+    iid = _server()
+    _log(instances_root, iid, "2026-12-10_20-38-53", JOIN_A)
+    player_history.ingest()
+    monkeypatch.setattr(config.settings, "player_history_days", 0)
+    player_history.ingest()
+    [s] = player_history.sessions()["sessions"]
+    assert s["online"] is False
+
+
+def test_csv_does_not_hand_a_spreadsheet_a_formula(instances_root):
+    iid = _server()
+    evil = [line.replace("Matt the Medic", "=HYPERLINK(1)") for line in JOIN_A + LEAVE_A]
+    _log(instances_root, iid, "2026-12-10_20-38-53", evil)
+    player_history.ingest()
+    text = player_history.export_csv()
+    assert "'=HYPERLINK(1)" in text
+    assert ",=HYPERLINK" not in text

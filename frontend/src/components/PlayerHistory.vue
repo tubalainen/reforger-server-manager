@@ -50,24 +50,33 @@ const scope = computed(() => ({
   until: filters.until,
 }))
 
+// Only the newest request may fill the table: a slow answer for the view or
+// filters just left must not land in the other view's table.
+let latest = 0
 async function load() {
+  const ticket = ++latest
   loading.value = true
   error.value = ''
   try {
+    let next
+    let count
     if (view.value === 'players') {
-      rows.value = await api(`/api/players/players${historyQuery(scope.value)}`)
-      total.value = rows.value.length
+      next = await api(`/api/players/players${historyQuery(scope.value)}`)
+      count = next.length
     } else {
       const res = await api(
         `/api/players/sessions${historyQuery({ ...scope.value, limit: PAGE, offset: offset.value })}`,
       )
-      rows.value = res.sessions
-      total.value = res.total
+      next = res.sessions
+      count = res.total
     }
+    if (ticket !== latest) return
+    rows.value = next
+    total.value = count
   } catch (e) {
-    error.value = e.message
+    if (ticket === latest) error.value = e.message
   } finally {
-    loading.value = false
+    if (ticket === latest) loading.value = false
   }
 }
 
@@ -76,7 +85,14 @@ watch(() => filters.q, () => {
   clearTimeout(typing)
   typing = setTimeout(() => { offset.value = 0; load() }, 300)
 })
-watch(() => [filters.server, filters.since, filters.until, view.value], () => {
+watch(() => [filters.server, filters.since, filters.until], () => {
+  offset.value = 0
+  load()
+})
+// Players and sessions are different rows: never draw one with the other's table.
+watch(view, () => {
+  rows.value = []
+  total.value = 0
   offset.value = 0
   load()
 })
