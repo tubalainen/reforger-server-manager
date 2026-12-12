@@ -1,9 +1,10 @@
 <script setup>
-// The player history: who joined, from where, with which ids, for how long. Read
-// by the manager from each run's console log. Used on the Players page (every
-// server of this team) and on a server's own Players tab (that server only).
-// Everyone may read it; deleting asks for the hoster key when one is set.
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+// Who is on now, and the player history: who joined, from where, with which ids,
+// for how long. Read by the manager from each run's console log. Used on the
+// Players page (every server of this team) and on a server's own Players tab
+// (that server only; its live list above is the "now" there). Everyone may read
+// it; deleting asks for the hoster key when one is set.
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 import { hosterKeyHeaders, hosterKeyRequired } from '../hosterKey'
 import {
@@ -14,10 +15,24 @@ const props = defineProps({
   // One server's history; null = every server (then `servers` fills the filter).
   instanceId: { type: Number, default: null },
   servers: { type: Array, default: () => [] },
+  // Offer "Online now"; off where a live list already shows it.
+  showNow: { type: Boolean, default: true },
 })
 
 const PAGE = 100
-const view = ref('players') // players | sessions
+// now = who is on at this moment, one row each with the server they are on;
+// sessions = the history, one row per visit (who, where, when, how long);
+// players = the same history summed up per player.
+const view = ref(props.showNow ? 'now' : 'sessions')
+const historyView = ref('sessions')
+const mode = computed(() => (view.value === 'now' ? 'now' : 'history'))
+function setMode(m) {
+  view.value = m === 'now' ? 'now' : historyView.value
+}
+function setHistoryView(v) {
+  historyView.value = v
+  view.value = v
+}
 const filters = reactive({ q: '', server: '', since: '', until: '' })
 const status = ref(null)
 const rows = ref([])
@@ -60,7 +75,13 @@ async function load() {
   try {
     let next
     let count
-    if (view.value === 'players') {
+    if (view.value === 'now') {
+      const res = await api(`/api/players/sessions${historyQuery({
+        instanceId: scope.value.instanceId, q: scope.value.q, online: true, limit: 500,
+      })}`)
+      next = res.sessions
+      count = res.total
+    } else if (view.value === 'players') {
       next = await api(`/api/players/players${historyQuery(scope.value)}`)
       count = next.length
     } else {
@@ -98,7 +119,22 @@ watch(view, () => {
 })
 watch(offset, load)
 
+// "Online now" follows the servers: the history reads their logs every 15 s.
+let refresh = null
+// Esc closes the open dialog, the top one first.
+function onKey(e) {
+  if (e.key !== 'Escape') return
+  if (del.what) del.what = null
+  else if (detail.value || detailError.value) {
+    detail.value = null
+    detailError.value = ''
+  }
+}
 onMounted(async () => {
+  window.addEventListener('keydown', onKey)
+  refresh = setInterval(() => {
+    if (view.value === 'now' && !document.hidden) load()
+  }, 15000)
   try {
     status.value = await api('/api/players/status')
   } catch {
@@ -106,6 +142,14 @@ onMounted(async () => {
   }
   load()
 })
+onUnmounted(() => {
+  clearInterval(refresh)
+  window.removeEventListener('keydown', onKey)
+})
+
+const nowServers = computed(() =>
+  view.value === 'now' ? new Set(rows.value.map((s) => s.instance_id)).size : 0,
+)
 
 const csvHref = computed(() => `/api/players/export.csv${historyQuery(scope.value)}`)
 
@@ -170,11 +214,18 @@ async function copy(text) {
 <template>
   <div class="card">
     <div class="card-header py-2 d-flex align-items-center gap-2 flex-wrap">
-      <span class="fw-semibold small me-2">Player history</span>
-      <div class="btn-group btn-group-sm" role="group" aria-label="Show">
-        <button type="button" class="btn" :class="view === 'players' ? 'btn-secondary' : 'btn-outline-secondary'" @click="view = 'players'">Players</button>
-        <button type="button" class="btn" :class="view === 'sessions' ? 'btn-secondary' : 'btn-outline-secondary'" @click="view = 'sessions'">Sessions</button>
+      <div v-if="showNow" class="btn-group" role="group" aria-label="Show">
+        <button type="button" class="btn btn-sm" :class="mode === 'now' ? 'btn-primary' : 'btn-outline-primary'" :aria-pressed="mode === 'now'" @click="setMode('now')">Online now</button>
+        <button type="button" class="btn btn-sm" :class="mode === 'history' ? 'btn-primary' : 'btn-outline-primary'" :aria-pressed="mode === 'history'" @click="setMode('history')">History</button>
       </div>
+      <span v-else class="fw-semibold small me-2">Player history</span>
+      <div v-if="mode === 'history'" class="btn-group btn-group-sm ms-1" role="group" aria-label="Rows">
+        <button type="button" class="btn" :class="view === 'sessions' ? 'btn-secondary' : 'btn-outline-secondary'" @click="setHistoryView('sessions')">Each session</button>
+        <button type="button" class="btn" :class="view === 'players' ? 'btn-secondary' : 'btn-outline-secondary'" @click="setHistoryView('players')">Per player</button>
+      </div>
+      <span v-if="mode === 'now' && !loading" class="small text-secondary ms-1">
+        {{ total }} online{{ instanceId == null ? ` on ${nowServers} server${nowServers === 1 ? '' : 's'}` : '' }}
+      </span>
       <div class="form-check form-switch small mb-0 ms-auto">
         <input :id="`rsm-hist-ip-${instanceId ?? 'all'}`" v-model="showIp" class="form-check-input" type="checkbox" />
         <label class="form-check-label" :for="`rsm-hist-ip-${instanceId ?? 'all'}`">Show IP addresses</label>
@@ -200,6 +251,7 @@ async function copy(text) {
           <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
       </div>
+      <template v-if="mode === 'history'">
       <div>
         <label class="form-label small mb-0" :for="`rsm-hist-from-${instanceId ?? 'all'}`">From</label>
         <input :id="`rsm-hist-from-${instanceId ?? 'all'}`" v-model="filters.since" type="date" class="form-control form-control-sm" />
@@ -212,6 +264,7 @@ async function copy(text) {
       <button type="button" class="btn btn-sm btn-outline-danger" @click="askDelete('all')">
         {{ instanceId != null ? 'Delete this server’s history…' : 'Delete history…' }}
       </button>
+      </template>
     </div>
 
     <div v-if="status && !status.enabled" class="alert alert-warning rounded-0 mb-0 py-2 small">
@@ -223,11 +276,46 @@ async function copy(text) {
     <div v-if="loading && !rows.length" class="card-body"><p class="text-secondary mb-0">Loading…</p></div>
     <div v-else-if="!rows.length" class="card-body">
       <p class="text-secondary fst-italic mb-0">
-        {{ filters.q || filters.since || filters.until || filters.server !== '' ? 'Nothing matches.' : 'No one has joined yet.' }}
+        <template v-if="mode === 'now'">{{ filters.q || filters.server !== '' ? 'Nothing matches.' : 'No one is on right now.' }}</template>
+        <template v-else>{{ filters.q || filters.since || filters.until || filters.server !== '' ? 'Nothing matches.' : 'No one has joined yet.' }}</template>
       </p>
     </div>
 
-    <!-- One row per player -->
+    <!-- Who is on now: one row each, with the server they are on -->
+    <div v-else-if="view === 'now'" class="table-responsive">
+      <table class="table table-sm table-hover mb-0 small rsm-hist">
+        <thead class="text-nowrap">
+          <tr>
+            <th scope="col">Name</th>
+            <th v-if="instanceId == null" scope="col">On server</th>
+            <th scope="col">Joined</th>
+            <th scope="col">Online for</th>
+            <th scope="col">Faction</th>
+            <th scope="col">Platform</th>
+            <th scope="col">IP address</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="s in rows" :key="s.id" class="rsm-click" @click="openPlayer(s.player_key)">
+            <td class="fw-semibold rsm-name">
+              <button type="button" class="btn btn-link btn-sm p-0 fw-semibold text-start" @click.stop="openPlayer(s.player_key)">{{ s.name || '(no name)' }}</button>
+            </td>
+            <td v-if="instanceId == null">{{ s.server_name }}</td>
+            <td class="text-nowrap">{{ formatWhen(s.connected_at) }}</td>
+            <td class="text-nowrap">{{ formatDuration(s.seconds) }}</td>
+            <td>{{ s.faction || '—' }}</td>
+            <td>{{ s.platform || '—' }}</td>
+            <td class="font-monospace text-nowrap">
+              <template v-if="!s.ip">—</template>
+              <template v-else-if="showIp">{{ s.ip }}</template>
+              <span v-else class="text-secondary">hidden</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- The history summed up per player -->
     <div v-else-if="view === 'players'" class="table-responsive">
       <table class="table table-sm table-hover mb-0 small rsm-hist">
         <thead class="text-nowrap">
@@ -236,7 +324,7 @@ async function copy(text) {
             <th scope="col">Last seen</th>
             <th scope="col">Sessions</th>
             <th scope="col">Time played</th>
-            <th v-if="instanceId == null" scope="col">Servers</th>
+            <th v-if="instanceId == null" scope="col">Played on</th>
             <th scope="col">Platform</th>
             <th scope="col">IPs</th>
           </tr>
@@ -245,12 +333,14 @@ async function copy(text) {
           <tr v-for="p in rows" :key="p.player_key" class="rsm-click" @click="openPlayer(p.player_key)">
             <td class="fw-semibold rsm-name">
               <button type="button" class="btn btn-link btn-sm p-0 fw-semibold text-start" @click.stop="openPlayer(p.player_key)">{{ p.name || '(no name)' }}</button>
-              <span v-if="p.online" class="badge text-bg-success ms-1">Online</span>
               <div v-if="p.names.length > 1" class="text-secondary fw-normal">
                 also {{ p.names.filter((n) => n !== p.name).join(', ') }}
               </div>
             </td>
-            <td class="text-nowrap">{{ p.online ? 'Now' : formatWhen(p.last_seen) }}</td>
+            <td class="text-nowrap">
+              <span v-if="p.online" class="text-success">Online now on {{ p.online_on.join(', ') }}</span>
+              <template v-else>{{ formatWhen(p.last_seen) }}</template>
+            </td>
             <td>{{ p.sessions }}</td>
             <td class="text-nowrap">{{ formatDuration(p.seconds) }}</td>
             <td v-if="instanceId == null">{{ p.servers.join(', ') }}</td>
@@ -261,28 +351,37 @@ async function copy(text) {
       </table>
     </div>
 
-    <!-- One row per session -->
+    <!-- The history: one row per session (who, where, when, how long) -->
     <div v-else class="table-responsive">
       <table class="table table-sm table-hover mb-0 small rsm-hist">
         <thead class="text-nowrap">
           <tr>
-            <th scope="col">Joined</th>
             <th scope="col">Name</th>
             <th v-if="instanceId == null" scope="col">Server</th>
+            <th scope="col">Joined</th>
+            <th scope="col">Left</th>
             <th scope="col">Played</th>
-            <th scope="col">Ended</th>
+            <th scope="col">How it ended</th>
             <th scope="col">Faction</th>
+            <th scope="col">Platform</th>
             <th scope="col">IP address</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="s in rows" :key="s.id" class="rsm-click" @click="openPlayer(s.player_key)">
-            <td class="text-nowrap">{{ formatWhen(s.connected_at) }}</td>
-            <td class="fw-semibold rsm-name">{{ s.name || '(no name)' }}</td>
+            <td class="fw-semibold rsm-name">
+              <button type="button" class="btn btn-link btn-sm p-0 fw-semibold text-start" @click.stop="openPlayer(s.player_key)">{{ s.name || '(no name)' }}</button>
+            </td>
             <td v-if="instanceId == null">{{ s.server_name }}</td>
+            <td class="text-nowrap">{{ formatWhen(s.connected_at) }}</td>
+            <td class="text-nowrap">
+              <span v-if="s.online" class="text-success">Still on</span>
+              <template v-else>{{ formatWhen(s.disconnected_at) || '—' }}</template>
+            </td>
             <td class="text-nowrap">{{ formatDuration(s.seconds) }}</td>
-            <td class="text-nowrap" :title="formatWhen(s.disconnected_at)">{{ endText(s) }}</td>
+            <td class="text-nowrap">{{ s.online ? '—' : endText(s) }}</td>
             <td>{{ s.faction || '—' }}</td>
+            <td>{{ s.platform || '—' }}</td>
             <td class="font-monospace text-nowrap">
               <template v-if="!s.ip">—</template>
               <template v-else-if="showIp">{{ s.ip }}</template>

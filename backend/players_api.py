@@ -15,9 +15,10 @@ router = APIRouter(prefix="/api/players", tags=["players"])
 
 
 def _filters(instance_id: int | None, q: str, player_key: str | None,
-             since: datetime | None, until: datetime | None) -> dict:
+             since: datetime | None, until: datetime | None,
+             online: bool | None = None) -> dict:
     return {"instance_id": instance_id, "q": q, "player_key": player_key,
-            "since": since, "until": until}
+            "since": since, "until": until, "online": online}
 
 
 @router.get("/status")
@@ -32,13 +33,16 @@ async def sessions(
     player_key: str | None = Query(None, max_length=200),
     since: datetime | None = None,
     until: datetime | None = None,
+    online: bool | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     _user: str = Depends(auth.require_session),
 ):
+    """`online=true`: only who is on now (sessions not yet ended)."""
     return await asyncio.to_thread(
         lambda: player_history.sessions(
-            limit=limit, offset=offset, **_filters(instance_id, q, player_key, since, until)))
+            limit=limit, offset=offset,
+            **_filters(instance_id, q, player_key, since, until, online)))
 
 
 @router.get("/players")

@@ -343,8 +343,13 @@ def _session_view(row: PlayerSession, now: datetime) -> dict:
 
 
 def _filtered(instance_id: int | None = None, q: str = "", player_key: str | None = None,
-              since: datetime | None = None, until: datetime | None = None):
+              since: datetime | None = None, until: datetime | None = None,
+              online: bool | None = None):
     query = select(PlayerSession)
+    if online is True:
+        query = query.where(PlayerSession.end_reason.is_(None))
+    elif online is False:
+        query = query.where(PlayerSession.end_reason.is_not(None))
     if instance_id is not None:
         query = query.where(PlayerSession.instance_id == instance_id)
     if player_key:
@@ -387,7 +392,7 @@ def players(**filters) -> list[dict]:
             "player_key": r.player_key, "name": r.name, "names": [], "identity_id": None,
             "steam_id": None, "platform": None, "sessions": 0, "seconds": 0,
             "first_seen": _iso(r.connected_at), "last_seen": None, "online": False,
-            "servers": [], "ips": 0, "_ips": set(),
+            "servers": [], "online_on": [], "ips": 0, "_ips": set(),
         })
         p["name"] = r.name or p["name"]  # the latest name
         if r.name and r.name not in p["names"]:
@@ -397,7 +402,10 @@ def players(**filters) -> list[dict]:
         p["sessions"] += 1
         p["seconds"] += _seconds(r, now) or 0
         p["last_seen"] = _iso(r.disconnected_at) or _iso(r.connected_at)
-        p["online"] = p["online"] or r.end_reason is None
+        if r.end_reason is None:
+            p["online"] = True
+            if r.server_name not in p["online_on"]:
+                p["online_on"].append(r.server_name)
         if r.server_name not in p["servers"]:
             p["servers"].append(r.server_name)
         if r.ip:

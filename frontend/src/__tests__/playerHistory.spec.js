@@ -48,3 +48,10 @@ describe('steamUrl', () => {
     expect(steamUrl(null)).toBe(null)
   })
 })
+
+describe('historyQuery online', () => {
+  it('asks for who is on now', () => {
+    expect(historyQuery({ online: true })).toBe('?online=true')
+    expect(historyQuery({ online: false })).toBe('?online=false')
+  })
+})

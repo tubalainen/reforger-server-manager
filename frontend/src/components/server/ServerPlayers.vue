@@ -328,7 +328,7 @@ function joinedAt(p) {
       </div>
     </div>
   </div>
-  <PlayerHistory :instance-id="inst.id" />
+  <PlayerHistory :instance-id="inst.id" :show-now="false" />
   </div>
 </template>
 

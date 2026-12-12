@@ -44,11 +44,12 @@ export function steamUrl(steamId) {
 // The query string for the history API from the page's filters; empty values
 // are left out. `since`/`until` are yyyy-mm-dd from a date input, sent as the
 // start of that day in the viewer's time zone (until: the day after, exclusive).
-export function historyQuery({ instanceId, q, playerKey, since, until, limit, offset } = {}) {
+export function historyQuery({ instanceId, q, playerKey, since, until, online, limit, offset } = {}) {
   const params = new URLSearchParams()
   if (instanceId != null && instanceId !== '') params.set('instance_id', String(instanceId))
   if (q && q.trim()) params.set('q', q.trim())
   if (playerKey) params.set('player_key', playerKey)
+  if (online != null) params.set('online', online ? 'true' : 'false')
   if (since) params.set('since', new Date(`${since}T00:00:00`).toISOString())
   if (until) {
     const end = new Date(`${until}T00:00:00`)

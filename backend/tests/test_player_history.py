@@ -192,3 +192,17 @@ def test_csv_does_not_hand_a_spreadsheet_a_formula(instances_root):
     text = player_history.export_csv()
     assert "'=HYPERLINK(1)" in text
     assert ",=HYPERLINK" not in text
+
+
+def test_online_now_lists_open_sessions_and_where(instances_root):
+    a = _server("Everon")
+    b = _server("Arland")
+    _log(instances_root, a, "2026-12-10_20-38-53", JOIN_A + LEAVE_A)
+    _log(instances_root, b, "2026-12-10_20-38-53", JOIN_A)
+    player_history.ingest()
+    [now] = player_history.sessions(online=True)["sessions"]
+    assert now["server_name"] == "Arland"
+    assert player_history.sessions(online=False)["total"] == 1
+    [p] = player_history.players()
+    assert sorted(p["servers"]) == ["Arland", "Everon"]
+    assert p["online_on"] == ["Arland"]
