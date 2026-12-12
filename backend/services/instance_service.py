@@ -2561,6 +2561,11 @@ def next_restart_label(inst: Instance, now: datetime | None = None) -> str | Non
     return nxt.strftime("%Y-%m-%d %H:%M") if nxt else None
 
 
+def exists(instance_id: int) -> bool:
+    with Session(get_engine()) as session:
+        return session.get(Instance, instance_id) is not None
+
+
 def wants_running(instance_id: int) -> bool:
     """True while the server exists and is meant to be running."""
     with Session(get_engine()) as session:

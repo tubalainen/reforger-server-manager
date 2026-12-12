@@ -412,7 +412,8 @@ async def mod_failures(instance_id: int, _user: str = Depends(auth.require_sessi
 async def mod_check_state(instance_id: int, _user: str = Depends(auth.require_session)):
     """The mod check (#270): mods held back, what it did, and the test boot."""
     def read():
-        instance_service._rendered_template_config(instance_id)  # 404 for a missing server
+        if not instance_service.exists(instance_id):
+            raise InstanceError("Server not found")
         return {**mod_check.state(instance_id), "test_boot": test_boot.status(instance_id)}
     try:
         return await asyncio.to_thread(read)
