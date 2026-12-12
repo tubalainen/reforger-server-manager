@@ -206,3 +206,33 @@ def test_a_scheduled_restart_pins_held_mods(monkeypatch):
                         lambda ids: {i: "1.1" for i in ids})
     instance_service._pin_mod_versions(Inst, cfg, instance_service.mod_versions.MODE_UPDATE)
     assert cfg["game"]["mods"][0]["version"] == "1.0"
+
+
+def test_a_failure_the_crash_monitor_gave_up_on_is_still_acted_on(server, monkeypatch):
+    """Seen on a real host: three fast failed starts, the monitor stopped the
+    server (desired state stopped), and the watch took that for a user's stop."""
+    from services import start_guard
+
+    _mod(A, "1.0")
+    before = mod_check.snapshot(ID)
+    _mod(A, "1.1")
+    _run(FATAL)
+    monkeypatch.setattr(instance_service, "wants_running", lambda i: False)
+    monkeypatch.setattr(instance_service, "container_status", lambda i, *a: "running")
+    monkeypatch.setattr(start_guard, "given_up", lambda i: {"attempts": 3})
+    monkeypatch.setattr(instance_service, "restart_instance", _restarts(
+        server, {"log": ONLINE, "on": lambda: _mod(A, "1.0")}))
+    assert mod_check.watch(ID, mod_check.PLAN_ROLLBACK, before) == "online"
+    assert set(mod_check.holds(ID)) == {A}
+
+
+def test_a_server_restarting_after_a_fatal_error_counts_as_failed_at_once(server, monkeypatch):
+    _mod(A, "1.0")
+    before = mod_check.snapshot(ID)
+    _run(FATAL)
+    _run(FATAL)       # Docker's restart policy already started it again
+    monkeypatch.setattr(instance_service, "container_status", lambda i, *a: "running")
+    clock = iter(range(0, 10000, 1))
+    monkeypatch.setattr(mod_check.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(instance_service, "restart_instance", _restarts(server))
+    assert mod_check.watch(ID, mod_check.PLAN_ROLLBACK, before) == "failed"

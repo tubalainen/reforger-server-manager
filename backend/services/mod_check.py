@@ -207,34 +207,45 @@ def holds_for(changed: dict[str, tuple[str, str]], blamed: set[str],
 def _wait(instance_id: int, before: dict, token: object) -> tuple[str, Path | None]:
     """Follow the start begun after `before` until it is online or failed.
 
-    Returns (result, log): result is online, failed, gone (the server was
-    stopped or another watch took over), or unknown (no verdict in time).
+    Returns (result, log): result is online, failed, gone (someone stopped the
+    server, or another watch took over), or unknown (no verdict in time).
+
+    A failed start is known as soon as its log has the fatal error and the
+    server is down or already starting again (Docker's restart policy brings it
+    back within seconds, each time with a fresh log). The crash monitor gives up
+    after three such starts and leaves the server stopped: that is a failure to
+    act on, not someone stopping it (seen on a real host, 2026-12-12).
     """
-    from services import instance_service  # it imports this module
+    from services import instance_service, start_guard  # they import this module
 
     started = time.monotonic()
     fatal_since = None
     log = None
     while time.monotonic() - started < WATCH_SECONDS:
         time.sleep(POLL_SECONDS)
-        if _watches.get(instance_id) is not token or not instance_service.wants_running(instance_id):
+        if _watches.get(instance_id) is not token:
             return "gone", log
         log = log or new_run_log(instance_id, before)
-        if log is None:
-            if time.monotonic() - started > NO_LOG_SECONDS:
-                return "unknown", None
-            continue
-        try:
-            result = outcome(log.read_text(encoding="utf-8-sig", errors="replace"))
-        except OSError:
-            continue
+        result = None
+        if log is not None:
+            try:
+                result = outcome(log.read_text(encoding="utf-8-sig", errors="replace"))
+            except OSError:
+                result = None
         if result == "online":
             return "online", log
+        gave_up = start_guard.given_up(instance_id) is not None
+        if not gave_up and not instance_service.wants_running(instance_id):
+            return "gone", log
         if result == "failed":
             fatal_since = fatal_since or time.monotonic()
             running = instance_service.container_status(instance_id) == "running"
-            if not running or time.monotonic() - fatal_since > FATAL_GRACE_SECONDS:
+            restarted = len(_log_dirs(instance_id) - set(before.get("logs") or [])) > 1
+            if (gave_up or not running or restarted
+                    or time.monotonic() - fatal_since > FATAL_GRACE_SECONDS):
                 return "failed", log
+        elif log is None and time.monotonic() - started > NO_LOG_SECONDS:
+            return "unknown", None
     return "unknown", log
 
 
