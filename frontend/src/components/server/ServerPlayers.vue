@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import { api } from '../../api'
 import { formatUptime } from '../../format.js'
 import { BAN_DURATIONS, banBody } from '../../players.js'
+import PlayerHistory from '../PlayerHistory.vue'
 
 const props = defineProps({
   inst: { type: Object, required: true },
@@ -36,7 +37,7 @@ function say(kind, text) {
 
 async function kick(p) {
   if (!window.confirm(`Kick ${p.name}? They can join again.`)) return
-  busy.value = `kick-${p.player_num}`
+  busy.value = `kick-${p.key}`
   try {
     const res = await api(`/api/instances/${props.inst.id}/players/kick`, {
       method: 'POST', body: { player_id: p.player_id },
@@ -62,7 +63,7 @@ async function confirmBan() {
   const p = banning.value
   const body = banBody(p, banDuration.value, banReason.value)
   if (!body) return
-  busy.value = `ban-${p.player_num}`
+  busy.value = `ban-${p.key}`
   try {
     const res = await api(`/api/instances/${props.inst.id}/players/ban`, { method: 'POST', body })
     const how = BAN_DURATIONS.find((d) => d.seconds === banDuration.value)?.label.toLowerCase()
@@ -142,7 +143,8 @@ function joinedAt(p) {
 </script>
 
 <template>
-  <div class="card">
+  <div>
+  <div class="card mb-3">
     <div class="card-header py-2 d-flex align-items-center gap-3 flex-wrap">
       <span class="fw-semibold small">
         <template v-if="inst.status === 'running' && stats && stats.players != null">
@@ -178,7 +180,7 @@ function joinedAt(p) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="p in stats.roster" :key="p.player_num">
+          <tr v-for="p in stats.roster" :key="p.key">
             <td class="text-secondary">{{ p.player_id ?? '—' }}</td>
             <td class="fw-semibold rsm-name">
               {{ p.name }}
@@ -187,6 +189,7 @@ function joinedAt(p) {
                 class="badge text-bg-warning ms-1"
                 title="Listed under Server admins in this server's template"
               >Admin</span>
+              <div v-if="p.faction" class="text-secondary fw-normal">{{ p.faction }}</div>
             </td>
             <td class="text-nowrap" :title="joinedAt(p)">
               {{ p.online_seconds != null ? formatUptime(p.online_seconds) : '—' }}
@@ -250,11 +253,7 @@ function joinedAt(p) {
       </table>
     </div>
     <div v-else class="card-body">
-      <p v-if="stats.players && stats.battleye === false" class="text-secondary fst-italic mb-0">
-        {{ stats.players }} online. Their names are read from BattlEye's lines in the log,
-        and BattlEye is off in this server's template, so there are none to list.
-      </p>
-      <p v-else-if="stats.players" class="text-secondary fst-italic mb-0">
+      <p v-if="stats.players" class="text-secondary fst-italic mb-0">
         {{ stats.players }} online — this server build doesn’t print player names to the log.
       </p>
       <p v-else class="text-secondary fst-italic mb-0">No one connected.</p>
@@ -328,6 +327,8 @@ function joinedAt(p) {
         </form>
       </div>
     </div>
+  </div>
+  <PlayerHistory :instance-id="inst.id" />
   </div>
 </template>
 

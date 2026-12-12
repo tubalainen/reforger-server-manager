@@ -5,6 +5,12 @@
 export const NAV = [
   { key: 'servers', to: '/servers', label: 'Servers', full: 'Your servers' },
   {
+    key: 'players',
+    to: '/players',
+    label: 'Players',
+    full: 'Who has played on your servers',
+  },
+  {
     key: 'library',
     to: '/library',
     label: 'Library',

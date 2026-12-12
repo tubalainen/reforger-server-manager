@@ -21,6 +21,12 @@ defineProps({ name: { type: String, required: true } })
       <rect x="4" y="14" width="16" height="6" rx="1.5" />
       <path d="M8 7h.01M8 17h.01" />
     </template>
+    <template v-else-if="name === 'players'">
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <circle cx="17" cy="9" r="2.3" />
+      <path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5" />
+    </template>
     <template v-else-if="name === 'library'">
       <path d="M5 4h4v16H5zM11 4h4v16h-4z" />
       <path d="M17 5.5l3 .8-3.5 13.9-3-.8" />

@@ -758,6 +758,16 @@ const faq = [
             names, so on builds that don't, you still get the count.
           </li>
           <li class="mb-2">
+            <strong>Who has played:</strong> <em>Players</em> in the left rail keeps a
+            history of every session on your servers — name (and earlier names), IP
+            address, identity, Steam and BattlEye ids, when they joined and left and how
+            it ended, the faction they joined, what they did as Game Master, and kicks
+            and bans made here. Search it, filter by server and dates, click a player for
+            all of it, and <em>Download CSV</em>. A server's Players tab shows that
+            server's part. It is kept 90 days (<code>PLAYER_HISTORY_DAYS</code> in .env;
+            0 turns it off), and deleting it asks for the hoster key when one is set.
+          </li>
+          <li class="mb-2">
             <strong>Reliability:</strong> on a server's Settings tab you can toggle
             <em>auto-restart on crash</em> (brings the server back only if its process
             exits, not after a planned reboot), <em>auto-start on host/Docker restart</em>

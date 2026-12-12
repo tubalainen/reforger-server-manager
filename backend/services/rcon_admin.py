@@ -49,7 +49,7 @@ from sqlmodel import Session
 
 import config
 from models import Instance, get_engine
-from services import docker_service, instance_service, rcon
+from services import docker_service, instance_service, player_history, rcon
 from services.instance_service import InstanceError
 
 logger = logging.getLogger("manager.rcon")
@@ -173,6 +173,7 @@ def kick(instance_id: int, player_id: int) -> str:
         raise InstanceError("A player id is a whole number")
     reply = _check(_send(instance_id, [f"#kick {player_id}"])[0], "kick that player")
     logger.info("Kicked player %s from instance %s (RCON: %r)", player_id, instance_id, reply)
+    _note(instance_id, "kick", "Kicked from the manager", player_id=player_id)
     return reply
 
 
@@ -200,7 +201,19 @@ def ban(instance_id: int, *, player_id: int | None = None, identity_id: str | No
     reply = _check(_send(instance_id, [command])[0], "ban that player")
     logger.info("Banned %s on instance %s for %s s (RCON: %r)",
                 target, instance_id, duration_seconds, reply)
+    how = "for ever" if duration_seconds == FOREVER else f"for {duration_seconds} s"
+    _note(instance_id, "ban", f"Banned from the manager {how}" + (f": {cleaned}" if cleaned else ""),
+          player_id=player_id, identity_id=identity_id)
     return reply
+
+
+def _note(instance_id: int, kind: str, detail: str, **who) -> None:
+    """Put the kick or ban in the player history. It is done by then: a failure
+    here is logged, never reported as a failed kick or ban."""
+    try:
+        player_history.note_action(instance_id, kind, detail, **who)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not add the %s to the player history: %s", kind, exc)
 
 
 def ban_list(instance_id: int, page: int = 1) -> str:

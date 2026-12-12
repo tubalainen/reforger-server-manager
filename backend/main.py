@@ -18,6 +18,7 @@ import instances_api
 import mod_templates_api
 import models
 import mods_api
+import players_api
 import serverfiles_api
 import stacks
 import system_api
@@ -31,6 +32,7 @@ from services import (
     handover,
     instance_service,
     onboarding,
+    player_history,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -172,6 +174,16 @@ async def _crash_monitor():
                     await asyncio.to_thread(instance_service.record_summary_sample)
         except Exception as exc:  # never let the monitor die silently
             logger.warning("Crash monitor pass failed: %s", exc)
+        try:
+            # Read on in the servers' console logs for the player history, and
+            # keep it to PLAYER_HISTORY_DAYS (hourly). Files only, so it does not
+            # wait for Docker. Every 15 s, so a run's log is read long before
+            # LOG_RETENTION_DAYS removes it.
+            await asyncio.to_thread(player_history.ingest)
+            if ticks % 240 == 0:
+                await asyncio.to_thread(player_history.prune)
+        except Exception as exc:
+            logger.warning("Player history pass failed: %s", exc)
         ticks += 1
         await asyncio.sleep(15)
 
@@ -200,6 +212,7 @@ app.include_router(mods_api.router)
 app.include_router(mod_templates_api.router)
 app.include_router(backup_api.router)
 app.include_router(instances_api.router)
+app.include_router(players_api.router)
 app.include_router(system_api.router)
 
 

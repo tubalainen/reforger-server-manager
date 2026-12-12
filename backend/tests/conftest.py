@@ -78,6 +78,9 @@ def _clean_db():
         session.exec(delete(models.ModTemplate))
         session.exec(delete(models.AppSetting))
         session.exec(delete(models.TemplateCategory))
+        session.exec(delete(models.PlayerEvent))
+        session.exec(delete(models.PlayerSession))
+        session.exec(delete(models.PlayerLogCursor))
         session.commit()
     yield
 

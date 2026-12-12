@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import stacks
 
 APP_NAME = "Reforger Server Manager"
-APP_VERSION = "0.99.0"
+APP_VERSION = "0.100.0"
 
 # The password shipped in .env.example. Refusing to start with it (when exposed)
 # is what stops a "just ran docker compose up" box from facing the internet on
@@ -189,6 +189,10 @@ class Settings:
     # Optional second password for adding and deleting servers, from .env only
     # (see hoster_key.py). Empty = off: anyone logged in may do both.
     hoster_key: str = ""
+    # Days the player history (who joined, from where, for how long) is kept;
+    # 0 turns it off. Separate from LOG_RETENTION_DAYS: the history outlives the
+    # log files it was read from.
+    player_history_days: int = 90
     # Seconds a game server gets to shut down (and write its last save) before
     # Docker kills it. Was a fixed 30.
     instance_stop_timeout: int = 60
@@ -261,6 +265,7 @@ class Settings:
             ai_order_model=os.environ.get("AI_ORDER_MODEL", "").strip(),
             ai_order_key=os.environ.get("AI_ORDER_KEY", "").strip(),
             hoster_key=os.environ.get("HOSTER_KEY", "").strip(),
+            player_history_days=max(0, int(os.environ.get("PLAYER_HISTORY_DAYS", "90") or 0)),
             instance_stop_timeout=_stop_timeout(os.environ.get("INSTANCE_STOP_TIMEOUT")),
         )
 

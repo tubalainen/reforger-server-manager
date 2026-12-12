@@ -1366,7 +1366,8 @@ def instance_stats(instance_id: int) -> dict:
         # is long enough to mean it has stopped responding; None otherwise.
         "unresponsive_seconds": None,
         "players": None,
-        # The roster is read from BattlEye's log lines: with BattlEye off the
+        # The roster is read from the join/leave log lines; with BattlEye off
+        # there is no Steam id or BattlEye GUID, and older builds named no one:
         # count is still right, but there are no names to list.
         "battleye": battleye,
         "roster": [],
