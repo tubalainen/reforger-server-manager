@@ -1472,6 +1472,46 @@ def test_instance_stats_clears_roster_when_count_is_zero(monkeypatch):
     assert stats["roster"] == []
 
 
+def _listed(*names):
+    return [{"key": f"rpl:{n}", "player_num": None, "name": name, "ip": None,
+             "connected_at": None, "online_seconds": None, "platform": None,
+             "steam_id": None, "be_guid": None, "player_id": n, "identity_id": None,
+             "faction": None} for n, name in enumerate(names)]
+
+
+def test_instance_stats_lists_players_whose_join_left_the_log_tail(monkeypatch):
+    # Eight on, one join left in the tail: the player history, which has read the
+    # whole run, lists them all.
+    _stats_stubs(monkeypatch, (
+        "  NETWORK : Player #7 Hank 203.0.113.7:2001 connected\n"
+        "  DEFAULT : FPS: 60.0, Player: 8\n"
+    ))
+    everyone = _listed("Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Hank")
+    monkeypatch.setattr(instance_service.player_history, "live_roster",
+                        lambda _id, now=None: everyone)
+    stats = instance_service.instance_stats(1)
+    assert stats["players"] == 8
+    assert [p["name"] for p in stats["roster"]] == [p["name"] for p in everyone]
+    assert stats["roster_source"] == "history"
+    assert all(p["admin"] is False for p in stats["roster"])
+
+
+def test_instance_stats_keeps_the_log_tail_when_it_names_more(monkeypatch):
+    # The history is off (None), or has not caught up with a join yet.
+    log = (
+        "  NETWORK : Player #0 Alice 203.0.113.7:2001 connected\n"
+        "  NETWORK : Player #1 Bob 203.0.113.8:2001 connected\n"
+        "  DEFAULT : FPS: 60.0, Player: 2\n"
+    )
+    _stats_stubs(monkeypatch, log)
+    for saved in (None, [], _listed("Alice")):
+        monkeypatch.setattr(instance_service.player_history, "live_roster",
+                            lambda _id, now=None, saved=saved: saved)
+        stats = instance_service.instance_stats(1)
+        assert _names(stats["roster"]) == [(0, "Alice"), (1, "Bob")]
+        assert stats["roster_source"] == "log"
+
+
 def test_instance_stats_includes_the_perf_line(monkeypatch):
     # The nerd-stats panel reads stats["perf"], parsed from the server's -logStats
     # line and wired through instance_stats (#126).

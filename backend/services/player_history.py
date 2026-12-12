@@ -307,6 +307,47 @@ def note_action(instance_id: int, kind: str, detail: str, *,
             session.commit()
 
 
+# -------------------------------------------------------------- who is on now
+
+def live_roster(instance_id: int, now: datetime | None = None) -> list[dict] | None:
+    """Who is on a server right now, as player_log.roster lists them.
+
+    Taken from where the history has read to in the server's current run, so a
+    player stays listed however long ago they joined: Docker's log tail, which
+    the roster was read from before, loses a join after a few thousand lines
+    (about an hour on a busy server). At most one ingest pass behind.
+
+    The tracker's saved state is read, not the PlayerSession rows: deleting the
+    history removes those rows while the players are still on.
+
+    None when there is nothing to go by: the history is off, or the current
+    run's log has not been read yet.
+    """
+    if not enabled():
+        return None
+    profile = Path(config.settings.data_dir) / "instances" / str(instance_id) / "profile"
+    try:
+        runs = sorted(p.parent.name for p in (profile / "logs").glob("*/console.log"))
+    except OSError:
+        return None
+    if not runs:
+        return None
+    # Only the newest run: an older one's cursor still holds whoever was on when
+    # it ended, until the next pass closes it.
+    rel = f"logs/{runs[-1]}/console.log"
+    with Session(get_engine()) as session:
+        cursor = session.exec(select(PlayerLogCursor).where(
+            PlayerLogCursor.instance_id == instance_id, PlayerLogCursor.path == rel)).first()
+        state = cursor.state if cursor is not None else ""
+    if not state:
+        return None
+    try:
+        open_sessions = (json.loads(state).get("tracker") or {}).get("sessions") or {}
+    except ValueError:
+        return None
+    return player_log.roster_of(open_sessions.values(), now=now)
+
+
 # ------------------------------------------------------------------- reading
 
 def _utc(value: datetime | None) -> datetime | None:

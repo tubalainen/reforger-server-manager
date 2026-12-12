@@ -1,8 +1,10 @@
 <script setup>
 // Who is on (#126), on its own tab (#189), as a full-width table (#213). Everything
-// here is folded from the server log's join/leave lines; the count from the stats
-// line stays the source of truth for how many are online. Every column but the
-// name is best-effort — a build that doesn't print a detail leaves it as "—".
+// here is folded from the server log's join/leave lines: by the player history,
+// which reads the whole run, or from the log's tail when the history is off. The
+// count from the stats line stays the source of truth for how many are online.
+// Every column but the name is best-effort — a build that doesn't print a detail
+// leaves it as "—".
 import { computed, ref, watch } from 'vue'
 import { api } from '../../api'
 import { formatUptime } from '../../format.js'
@@ -137,6 +139,20 @@ async function copy(text) {
   }
 }
 
+// The count comes from the server's status line, the list from its join and
+// leave lines: the list can be the shorter one, and then says so.
+const unlisted = computed(() => {
+  const s = props.stats
+  if (!s || s.players == null) return 0
+  return Math.max(0, s.players - (s.roster ? s.roster.length : 0))
+})
+const unlistedWhy = computed(() =>
+  props.stats?.roster_source === 'history'
+    ? 'A player who has just joined shows here within half a minute.'
+    : 'They joined before the part of the server log that is read here. '
+      + 'With the player history on (PLAYER_HISTORY_DAYS), everyone is listed.',
+)
+
 function joinedAt(p) {
   return p.connected_at ? `Joined ${new Date(p.connected_at).toLocaleString()}` : ''
 }
@@ -251,10 +267,13 @@ function joinedAt(p) {
           </tr>
         </tbody>
       </table>
+      <p v-if="unlisted" class="text-secondary fst-italic small px-3 py-2 mb-0">
+        {{ unlisted }} more online, not listed. {{ unlistedWhy }}
+      </p>
     </div>
     <div v-else class="card-body">
       <p v-if="stats.players" class="text-secondary fst-italic mb-0">
-        {{ stats.players }} online — this server build doesn’t print player names to the log.
+        {{ stats.players }} online, not listed. {{ unlistedWhy }}
       </p>
       <p v-else class="text-secondary fst-italic mb-0">No one connected.</p>
     </div>

@@ -381,8 +381,13 @@ def roster(pairs, now: datetime | None = None) -> list[dict]:
     tracker = PlayerTracker()
     for ts, line in pairs:
         tracker.feed(ts.isoformat() if ts else None, line)
+    return roster_of(tracker.sessions.values(), now=now)
+
+
+def roster_of(sessions, now: datetime | None = None) -> list[dict]:
+    """A tracker's open sessions as roster() lists them, in the order given."""
     out = []
-    for s in tracker.sessions.values():
+    for s in sessions:
         connected = datetime.fromisoformat(s["connected_at"]) if s["connected_at"] else None
         out.append({
             "key": s["key"],
