@@ -758,8 +758,9 @@ const faq = [
             names, so on builds that don't, you still get the count.
           </li>
           <li class="mb-2">
-            <strong>Who has played:</strong> <em>Players</em> in the left rail keeps a
-            history of every session on your servers — name (and earlier names), IP
+            <strong>Who has played:</strong> <em>Players</em> in the left rail shows
+            who is <em>Online now</em> on which server, and a <em>History</em> with one
+            row per session — name (and earlier names), IP
             address, identity, Steam and BattlEye ids, when they joined and left and how
             it ended, the faction they joined, what they did as Game Master, and kicks
             and bans made here. Search it, filter by server and dates, click a player for
