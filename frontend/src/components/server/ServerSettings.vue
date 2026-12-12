@@ -18,6 +18,7 @@ import {
 } from '../../settingsForm'
 import { groupByStage, versionOptions } from '../../stages'
 import StoredData from '../StoredData.vue'
+import ModCheckCard from './ModCheckCard.vue'
 import ServerMods from './ServerMods.vue'
 
 // A server's settings as one form with one Save (#189). Edit anything, see what is
@@ -644,6 +645,8 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
       :server-state="serverState"
       @update="(v) => emit('update', v)"
     />
+
+    <ModCheckCard :server-id="inst.id" />
 
     <StoredData
       :id="inst.id"

@@ -74,7 +74,7 @@ export function rootCauses(failures) {
 }
 
 // One line for the server page's banner.
-export function failureHeadline(failures) {
+export function failureHeadline(failures, subject = 'The last start') {
   if (!failures?.failed) return ''
   const mods = failures.mods || []
   if (mods.length) {
@@ -83,20 +83,20 @@ export function failureHeadline(failures) {
     const more = mods.length - causes.length
     if (causes.length && causes.every((m) => m.reason === 'script')) {
       const what = causes.length === 1 ? 'has a script that does' : 'have scripts that do'
-      return `The last start failed: ${names} ${what} not compile.`
+      return `${subject} failed: ${names} ${what} not compile.`
     }
     return (
-      `The last start failed: ${names} could not be loaded` +
+      `${subject} failed: ${names} could not be loaded` +
       (more ? `, and ${more} mod${more === 1 ? '' : 's'} that need${more === 1 ? 's' : ''} ${causes.length === 1 ? 'it' : 'them'}.` : '.')
     )
   }
   if (failures.script_errors?.length) {
     return (
-      'The last start failed: a script did not compile, and the mod folders on this ' +
+      `${subject} failed: a script did not compile, and the mod folders on this ` +
       'server do not show which mod it belongs to.'
     )
   }
-  return 'The last start failed before the server came online.'
+  return `${subject} failed before the server came online.`
 }
 
 // "Not in your template: Escapists RHS Customize faction brings it in."

@@ -143,7 +143,7 @@ def boot(monkeypatch):
 
 def test_a_boot_that_comes_online_passes_and_is_removed(boot):
     containers, res = boot("12:00:20.400 DEFAULT      : Entered online game state.\n")
-    assert res["result"] == "passed" and res["mods"] == 1
+    assert res["result"] == "passed" and res["mod_count"] == 1
     kw = containers.created[0]
     assert kw["network_mode"] == "bridge" and kw["cpu_shares"] == test_boot.CPU_SHARES
     assert "SERVER_PUBLIC_ADDRESS" not in kw["environment"]

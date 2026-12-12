@@ -265,12 +265,12 @@ def _run(inst: Instance, cfg: dict) -> None:
     iid = inst.id
     idir = _instance_dir(iid)
     data = {"started_at": _current["started_at"] if _current else _now(),
-            "result": "error", "mods": 0, "missing": [], "build": None}
+            "result": "error", "mod_count": 0, "missing": [], "build": None}
     try:
         info = steam.installed_info(inst.branch) or {}
         data["build"] = info.get("build_id")
         planned = plan(cfg, idir)
-        data["mods"] = len(planned["mods"])
+        data["mod_count"] = len(planned["mods"])
         if planned["missing"]:
             data.update(result="not_ready", missing=planned["missing"])
             return _finish(iid, data)
