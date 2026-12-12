@@ -188,6 +188,19 @@ const faq = [
        online is not flagged, since that server is playable.`,
   },
   {
+    q: 'Can I check that my mods still start, without restarting the server?',
+    a: `Yes: Settings › Mod check › Test mods. It starts the server's mods on a hidden
+       throwaway server beside it, with a random password, the server files and mods
+       read-only and a low CPU priority, so the real server and its players are not
+       affected. It takes a minute or two and says whether the server would come online
+       with the mods as they are on disk; if not, it names the mods that stop it. One test
+       runs at a time. The manager also checks by itself: after the daily restart with mod
+       updates, a mod update that stops the server is rolled back (the mod is held back at
+       the version that worked, until the Workshop has a newer release; Release lets it
+       follow the Workshop again). After an automatic game update, a server that no
+       longer starts is tried once more with every mod at its newest release.`,
+  },
+  {
     q: 'What is the difference between Stable and Experimental?',
     a: `They are two separate builds of the dedicated server with separate ~10 GB
        downloads (Steam app 1874900 vs 1890870). Experimental servers only accept

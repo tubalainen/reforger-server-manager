@@ -236,3 +236,18 @@ def test_a_server_restarting_after_a_fatal_error_counts_as_failed_at_once(server
     monkeypatch.setattr(mod_check.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(instance_service, "restart_instance", _restarts(server))
     assert mod_check.watch(ID, mod_check.PLAN_ROLLBACK, before) == "failed"
+
+
+def test_an_update_the_failed_start_never_downloaded_is_still_held(server, monkeypatch):
+    """Seen on a real host: the start failed before it fetched the new release,
+    so the disk still had the old one; the update it was asked for counts."""
+    _mod(A, "1.0")
+    before = mod_check.snapshot(ID)
+    mod_check.note_pins(ID, {"updated": [(A, "1.0", "1.1")]})
+    _run(FATAL)
+    monkeypatch.setattr(instance_service, "restart_instance", _restarts(server, {"log": ONLINE}))
+    try:
+        assert mod_check.watch(ID, mod_check.PLAN_ROLLBACK, before) == "online"
+        assert mod_check.holds(ID)[A]["bad"] == "1.1"
+    finally:
+        mod_check._asked.clear()

@@ -263,6 +263,7 @@ def _pin_mod_versions(inst: Instance, rendered: dict, mods_mode: str) -> None:
         if missing:
             latest.update(mod_versions.latest_versions(missing))
     report = mod_versions.pin_versions(rendered, mods_mode, installed, latest, held)
+    mod_check.note_pins(inst.id, report)
     logger.info("Mods for %s (%s): %s", inst.name, mods_mode, mod_versions.summarise(report))
 
 

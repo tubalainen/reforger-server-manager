@@ -104,5 +104,6 @@ def _no_mod_check_watch(monkeypatch):
 
     monkeypatch.setattr(mod_check, "watch_in_background", lambda *a, **k: None)
     mod_check._watches.clear()
+    mod_check._asked.clear()
     for f in (Path(config.settings.data_dir) / "instances").glob(f"*/{mod_check.FILENAME}"):
         f.unlink(missing_ok=True)

@@ -52,6 +52,9 @@ FATAL_GRACE_SECONDS = 90
 NO_LOG_SECONDS = 600
 
 _lock = threading.Lock()
+# instance id -> the updates its last start was asked to make: {id: (old, new)}.
+# A start can fail before it downloads them, and then the disk does not show them.
+_asked: dict[int, dict[str, tuple[str, str]]] = {}
 # instance id -> the token of the watch that may act on it; a newer watch wins.
 _watches: dict[int, object] = {}
 
@@ -177,6 +180,15 @@ def outcome(text: str) -> str | None:
     if parsed["failed"]:
         return "failed"
     return None
+
+
+def note_pins(instance_id: int, report: dict) -> None:
+    """Remember the updates a start's config.json asked for (from pin_versions)."""
+    _asked[instance_id] = {mid: (old, new) for mid, old, new in report.get("updated") or []}
+
+
+def asked_updates(instance_id: int) -> dict[str, tuple[str, str]]:
+    return dict(_asked.get(instance_id) or {})
 
 
 def changed_mods(before: dict, after: dict[str, str]) -> dict[str, tuple[str, str]]:
@@ -313,7 +325,9 @@ def watch(instance_id: int, plan: str, before: dict, token: object | None = None
         if plan == PLAN_ROLLBACK:
             after = mod_versions.installed_versions(
                 mod_versions.addon_roots(_instance_dir(instance_id)))
-            changed = changed_mods(before, after)
+            # What moved on disk, and what the start was asked to update but may
+            # have failed before it downloaded (seen on a real host).
+            changed = {**asked_updates(instance_id), **changed_mods(before, after)}
             if not changed:
                 add_event(instance_id, "failed",
                           "The scheduled restart with mod updates failed, but no mod "
