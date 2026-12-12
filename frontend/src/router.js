@@ -15,6 +15,7 @@ import Backup from './views/Backup.vue'
 import Downloads from './views/Downloads.vue'
 import Network from './views/Network.vue'
 import Guide from './views/Guide.vue'
+import Players from './views/Players.vue'
 import Setup from './views/Setup.vue'
 import SectionLayout from './views/SectionLayout.vue'
 
@@ -75,6 +76,7 @@ const router = createRouter({
       { path: 'account', name: 'account', component: Account },
       ],
     },
+    { path: '/players', name: 'players', component: Players },
     { path: '/help', name: 'guide', component: Guide },
     ...LEGACY_REDIRECTS,
     // Anything else — a mistyped or long-gone link — lands on the servers.

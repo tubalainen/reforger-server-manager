@@ -87,7 +87,7 @@ describe('isUnder', () => {
 
 describe('menu', () => {
   it('has three destinations plus Help', () => {
-    expect(NAV.map((n) => n.key)).toEqual(['servers', 'library', 'system'])
+    expect(NAV.map((n) => n.key)).toEqual(['servers', 'players', 'library', 'system'])
     expect(HELP.to).toBe('/help')
   })
 

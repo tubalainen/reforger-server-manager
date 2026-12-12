@@ -262,6 +262,67 @@ class ModTemplateChange(SQLModel, table=True):
     summary: str = ""
 
 
+class PlayerLogCursor(SQLModel, table=True):
+    """How far the player history has read one console.log (services/player_history).
+
+    `path` is relative to the server's profile folder (logs/<run>/console.log).
+    `state` is the tracker's JSON: who is still on, so the next read carries on
+    where this one stopped. `finished` once a later run took over: the file will
+    not grow again.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    instance_id: int = Field(index=True)
+    path: str
+    offset: int = 0
+    state: str = ""
+    finished: bool = False
+    __table_args__ = (UniqueConstraint("instance_id", "path"),)
+
+
+class PlayerSession(SQLModel, table=True):
+    """One player's time on one server: from joining to leaving (player history).
+
+    No foreign keys: the history outlives a deleted server (`server_name` keeps
+    what it was called) and the log file it was read from. `player_key` groups a
+    player's sessions: the Bohemia identity id, else the Steam id, else the name.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    cursor_id: int = Field(index=True)
+    seq: int  # the session's number within its log file
+    instance_id: int = Field(index=True)
+    server_name: str = ""
+    player_key: str = Field(default="", index=True)
+    name: str = ""
+    identity_id: str | None = Field(default=None, index=True)
+    steam_id: str | None = Field(default=None, index=True)
+    be_guid: str | None = None
+    platform: str | None = None
+    ip: str | None = Field(default=None, index=True)
+    port: int | None = None
+    player_num: int | None = None  # BattlEye's "#N"
+    player_id: int | None = None   # the engine's PlayerId (what #kick takes)
+    faction: str | None = None
+    connected_at: datetime | None = Field(default=None, index=True)
+    disconnected_at: datetime | None = None
+    end_reason: str | None = None  # left | server_stopped | replaced; None = still on
+    reason_code: int | None = None
+    group_code: int | None = None
+    __table_args__ = (UniqueConstraint("cursor_id", "seq"),)
+
+
+class PlayerEvent(SQLModel, table=True):
+    """Something a player did during a session: joined a faction, used the Game
+    Master editor, was kicked or banned from the manager."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: int = Field(index=True)
+    at: datetime | None = None
+    kind: str = ""  # faction | editor | kick | ban
+    detail: str = ""
+
+
 _engine = None
 
 

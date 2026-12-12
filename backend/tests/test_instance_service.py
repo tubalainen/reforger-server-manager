@@ -279,6 +279,8 @@ def test_parse_roster_reads_a_real_join_without_the_address_in_the_name():
         "be_guid": "0ff29685078407615ef8faeadc59b566",
         "player_id": 1,
         "identity_id": "25c9bb9d-fdd7-4be9-898e-cac20a551dd2",
+        "key": "rpl:0x00000000",
+        "faction": None,
     }
 
 
