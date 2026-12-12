@@ -227,7 +227,8 @@ def config_mod_ids(cfg: dict, unlocked: bool = False) -> list[str]:
 
 def pin_versions(cfg: dict, mode: str, installed: dict[str, str],
                  latest: dict[str, str | None] | None = None,
-                 held: dict[str, dict] | None = None) -> dict:
+                 held: dict[str, dict] | None = None,
+                 needed: set[str] | None = None) -> dict:
     """Write an exact version into every unlocked mod of a rendered config.
 
     Edits `cfg` in place and returns what happened, per mod id:
@@ -241,8 +242,11 @@ def pin_versions(cfg: dict, mode: str, installed: dict[str, str],
     "name": ...}}). An update keeps such a mod at the version that worked while
     the Workshop still offers the release that stopped it; a newer release is
     tried. A held mod the template does not list (a dependency the server found
-    by itself) is added, so the server cannot pick the bad release on its own.
-    Only with `held` does the report carry a "held" list.
+    by itself) is added, so the server cannot pick the bad release on its own,
+    but only while a listed mod still needs it: `needed`, the listed mods and
+    what they depend on as the disk tells. A mod taken out of the template is
+    not brought back by its hold. Only with `held` does the report carry a
+    "held" list.
     """
     latest = latest or {}
     held = held or {}
@@ -281,7 +285,7 @@ def pin_versions(cfg: dict, mode: str, installed: dict[str, str],
         else:
             report["unpinned"].append(mid)
     for mid, hold in held.items():
-        if mid in listed or not hold.get("version"):
+        if mid in listed or not hold.get("version") or mid not in (needed or set()):
             continue
         if mode == MODE_UPDATE and latest.get(mid) and latest[mid] != hold.get("bad"):
             continue  # a newer release than the one that failed: let it be tried

@@ -313,6 +313,10 @@ def test_a_session_cut_short_by_the_stop_does_not_hide_the_failure(server_dir, m
     os.utime(cut / "console.log", (2000, 2000))
 
     monkeypatch.setattr(instance_service, "container_status", lambda i, *a: "exited")
+    # Stopped by the user, not given up on: the newest session is the last start.
+    monkeypatch.setattr(instance_service.start_guard, "given_up", lambda i: None)
+    assert instance_service.mod_failures(iid)["failed"] is False
+    monkeypatch.setattr(instance_service.start_guard, "given_up", lambda i: {"failures": 4})
     out = instance_service.mod_failures(iid)
     assert out["failed"] is True and out["log"].startswith("logs/logs_2026-12-12_14-03-38")
 

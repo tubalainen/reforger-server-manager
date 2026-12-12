@@ -262,8 +262,15 @@ def _pin_mod_versions(inst: Instance, rendered: dict, mods_mode: str) -> None:
         missing = [m for m in held if m not in latest]
         if missing:
             latest.update(mod_versions.latest_versions(missing))
-    report = mod_versions.pin_versions(rendered, mods_mode, installed, latest, held)
-    mod_check.note_pins(inst.id, report)
+    needed = None
+    if held:
+        needed = mod_versions.with_installed_dependencies(
+            mod_versions.config_mod_ids(rendered), roots)
+    report = mod_versions.pin_versions(rendered, mods_mode, installed, latest, held, needed)
+    if mods_mode == mod_versions.MODE_UPDATE:
+        # Only an update start's: a freeze start in between (the crash monitor's)
+        # must not wipe what the failed update asked for.
+        mod_check.note_pins(inst.id, report)
     logger.info("Mods for %s (%s): %s", inst.name, mods_mode, mod_versions.summarise(report))
 
 
@@ -1167,6 +1174,7 @@ def delete_instance(instance_id: int, purge_data: bool = False) -> None:
     forget_cpu_sample(instance_id)
     forget_seen_running(instance_id)
     start_guard.clear(instance_id)
+    mod_check.forget(instance_id)
     with Session(get_engine()) as session:
         inst = session.get(Instance, instance_id)
         if inst:
@@ -1552,9 +1560,10 @@ def _last_conclusive_log(instance_id: int, log: Path, text: str, parsed: dict):
     monitor stopped a server that failed to start again and again, and the
     session it stopped had not got as far as the error (seen on a real host,
     2026-12-12). Then the newest session before it that says how it ended is
-    the one to read. Not while the server runs: that session is still going.
+    the one to read. Only then: a session the user cut short by stopping the
+    server must not bring back an older failure.
     """
-    if container_status(instance_id) == "running":
+    if container_status(instance_id) == "running" or not start_guard.given_up(instance_id):
         return log, text, parsed
     try:
         logs = sorted((_profile_dir(instance_id) / "logs").glob("logs_*/console.log"),

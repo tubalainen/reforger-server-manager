@@ -474,10 +474,21 @@ def test_a_held_dependency_the_template_does_not_list_is_pinned():
     for mode, latest in ((mod_versions.MODE_FREEZE, None),
                          (mod_versions.MODE_UPDATE, {A: "1.0", DEP: "9.0.2"})):
         c = _cfg({"modId": A})
-        report = mod_versions.pin_versions(c, mode, {A: "1.0", DEP: "9.0.2"}, latest, held)
+        report = mod_versions.pin_versions(c, mode, {A: "1.0", DEP: "9.0.2"}, latest, held, {A, DEP})
         assert c["game"]["mods"][-1] == {"modId": DEP, "name": "WCS_Scopes", "version": "8.4.0"}
         assert report["held"] == [DEP]
     # A newer release of the dependency: not pinned, the server takes it.
     report = mod_versions.pin_versions(cfg, mod_versions.MODE_UPDATE, {A: "1.0"},
-                                       {A: "1.0", DEP: "9.1.0"}, held)
+                                       {A: "1.0", DEP: "9.1.0"}, held, {A, DEP})
     assert [m["modId"] for m in cfg["game"]["mods"]] == [A] and report["held"] == []
+
+
+def test_a_held_mod_no_listed_mod_needs_is_not_brought_back():
+    # Taken out of the template (as the red box tells you to): its hold must
+    # not put it back on the server.
+    held = {DEP: {"version": "8.4.0", "bad": "9.0.2", "name": "WCS_Scopes"}}
+    for mode, latest in ((mod_versions.MODE_FREEZE, None),
+                         (mod_versions.MODE_UPDATE, {A: "1.0", DEP: "9.0.2"})):
+        c = _cfg({"modId": A})
+        report = mod_versions.pin_versions(c, mode, {A: "1.0", DEP: "9.0.2"}, latest, held, {A})
+        assert [m["modId"] for m in c["game"]["mods"]] == [A] and report["held"] == []

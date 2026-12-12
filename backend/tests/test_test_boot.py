@@ -50,7 +50,8 @@ def test_the_test_config_hides_the_server_and_drops_rcon():
     cfg = {"bindPort": 2001, "publicAddress": "203.0.113.9", "rcon": {"port": 19999, "password": "x"},
            "game": {"name": "Everon", "password": "", "passwordAdmin": "secret", "visible": True,
                     "admins": ["7656119"], "mods": [{"modId": "X"}]}}
-    out = test_boot.boot_config(cfg, [{"modId": A, "version": "1.0"}], "Everon")
+    out = test_boot.boot_config(cfg, [{"modId": A, "version": "1.0"}], "Everon", 47123)
+    assert out["bindPort"] == out["publicPort"] == 47123 and "a2s" not in out
     game = out["game"]
     assert game["visible"] is False and game["admins"] == []
     assert game["password"] and game["password"] == game["passwordAdmin"] != "secret"

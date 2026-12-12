@@ -171,11 +171,45 @@ def test_a_failed_start_on_a_new_game_build_is_tried_with_the_newest_mods(server
     _mod(A, "1.0")
     before = mod_check.snapshot(ID)
     _run(FATAL)
+    monkeypatch.setattr(mod_check, "_newer_available", lambda i: True)
     monkeypatch.setattr(instance_service, "restart_instance", _restarts(server, {"log": FATAL}))
     assert mod_check.watch(ID, mod_check.PLAN_NEWER, before) == "failed"
     assert server["restarts"] == [True]
     kinds = [e["kind"] for e in mod_check.state(ID)["events"]]
     assert kinds == ["failed", "newer"]
+
+
+def test_a_new_game_build_with_nothing_newer_is_not_restarted_for_nothing(server, monkeypatch):
+    # Every mod locked (or already the newest): one more start would fail the same way.
+    _mod(A, "1.0")
+    before = mod_check.snapshot(ID)
+    _run(FATAL)
+    monkeypatch.setattr(mod_check, "_newer_available", lambda i: False)
+    monkeypatch.setattr(instance_service, "restart_instance", _restarts(server))
+    assert mod_check.watch(ID, mod_check.PLAN_NEWER, before) == "failed"
+    assert server["restarts"] == []
+    assert "nothing newer" in mod_check.state(ID)["events"][0]["text"]
+
+
+def test_holds_that_did_not_help_are_let_go(server, monkeypatch):
+    # Seen on a real host: another mod stopped the server, not the update.
+    _mod(A, "1.0", "Admin")
+    before = mod_check.snapshot(ID)
+    _mod(A, "1.1", "Admin")
+    _run(FATAL)
+    monkeypatch.setattr(instance_service, "restart_instance", _restarts(
+        server, {"log": FATAL, "on": lambda: _mod(A, "1.0", "Admin")}))
+    assert mod_check.watch(ID, mod_check.PLAN_ROLLBACK, before) == "failed"
+    assert server["restarts"] == [True]
+    assert mod_check.holds(ID) == {}
+    assert [e["kind"] for e in mod_check.state(ID)["events"]] == ["failed", "held"]
+
+
+def test_a_deleted_server_takes_its_mod_check_with_it(server):
+    mod_check.set_holds(ID, {A: {"version": "1.0", "bad": "1.1"}})
+    mod_check.add_event(ID, "held", "x")
+    mod_check.forget(ID)
+    assert mod_check.holds(ID) == {} and mod_check.state(ID)["events"] == []
 
 
 def test_the_watch_stops_when_the_server_is_stopped(server, monkeypatch):

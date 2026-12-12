@@ -182,6 +182,35 @@ def outcome(text: str) -> str | None:
     return None
 
 
+def forget(instance_id: int) -> None:
+    """A deleted server: its holds, events and test result go with it, so a new
+    server that gets the same id starts clean."""
+    _asked.pop(instance_id, None)
+    _watches.pop(instance_id, None)
+    _path(instance_id).unlink(missing_ok=True)
+    from services import test_boot
+    test_boot.forget(instance_id)
+
+
+def _newer_available(instance_id: int) -> bool:
+    """Whether some mod the server runs unlocked is behind the Workshop: if
+    not, starting again "with the newest" would only fail again."""
+    from services import instance_service
+
+    try:
+        _inst, rendered = instance_service._rendered_template_config(instance_id)
+    except Exception:  # no template: nothing to update
+        return False
+    ids = mod_versions.config_mod_ids(rendered, unlocked=True)
+    if not ids:
+        return False
+    installed = mod_versions.installed_versions(
+        mod_versions.addon_roots(_instance_dir(instance_id)))
+    latest = mod_versions.latest_versions(ids)
+    # No Workshop answer counts as "maybe": the restart is what finds out.
+    return any(latest.get(m) is None or latest.get(m) != installed.get(m) for m in ids)
+
+
 def note_pins(instance_id: int, report: dict) -> None:
     """Remember the updates a start's config.json asked for (from pin_versions)."""
     _asked[instance_id] = {mid: (old, new) for mid, old, new in report.get("updated") or []}
@@ -357,12 +386,22 @@ def watch(instance_id: int, plan: str, before: dict, token: object | None = None
                 instance_service.restart_instance(instance_id, update_mods=True)
                 final = watch(instance_id, PLAN_FINAL, again, token)
             if final == "failed":
+                # The updates were not the cause: do not keep innocent mods old
+                # under a reason that is not true (seen on a real host).
+                clear_holds(instance_id, sorted(changed))
                 add_event(instance_id, "failed",
-                          "Holding the updated mods back did not help. See the red box "
-                          "for the mods the log names.")
+                          "Holding the updated mods back did not help, so the updates "
+                          "were not the cause and the holds were let go. See the red "
+                          "box for the mods the log names.")
             return final
 
         if plan == PLAN_NEWER:
+            if not _newer_available(instance_id):
+                add_event(instance_id, "failed",
+                          "The restart onto the new game build failed, and every mod is "
+                          "locked or already at its newest release, so there is nothing "
+                          "newer to try. See the red box for the mods to remove or wait for.")
+                return result
             add_event(instance_id, "newer",
                       "The restart onto the new game build failed. Trying again with "
                       "every mod at its newest Workshop release.")

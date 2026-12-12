@@ -52,6 +52,9 @@ BASE_GAME = "58D0FB3206B6F859"
 # The real server's default CPU weight is 1024; the test boot gets an eighth,
 # so players on a running server keep the CPU when both want it.
 CPU_SHARES = 128
+# The test server's game port: far from the ranges the stacks hand out.
+PORT_BASE = 47000
+PORT_SPAN = 1000
 TIMEOUT_SECONDS = 900
 POLL_SECONDS = 3
 FATAL_GRACE_SECONDS = 30
@@ -126,7 +129,11 @@ def plan(cfg: dict, idir: Path) -> dict:
     return {"mods": mods, "missing": missing}
 
 
-def boot_config(cfg: dict, mods: list[dict], name: str) -> dict:
+def test_port() -> int:
+    return secrets.randbelow(PORT_SPAN) + PORT_BASE
+
+
+def boot_config(cfg: dict, mods: list[dict], name: str, port: int) -> dict:
     """The server's config.json made safe to run beside it."""
     out = json.loads(json.dumps(cfg))
     game = out.setdefault("game", {})
@@ -139,6 +146,11 @@ def boot_config(cfg: dict, mods: list[dict], name: str) -> dict:
     game["mods"] = mods
     out.pop("rcon", None)
     out.pop("publicAddress", None)
+    out.pop("a2s", None)
+    # Never the real server's port: the test registers with Bohemia's backend
+    # too, and must not do so as the real server's address. Nothing is
+    # published, so this port is reachable from nowhere.
+    out["bindPort"] = out["publicPort"] = port
     return out
 
 
@@ -204,6 +216,12 @@ def _remove_container(instance_id: int) -> None:
         pass
     except DockerException as exc:
         logger.warning("Could not remove the test boot of server %s: %s", instance_id, exc)
+
+
+def forget(instance_id: int) -> None:
+    """A deleted server's last test result goes with it (its root-owned profile
+    is cleared before the next test anyway)."""
+    (_dir(instance_id) / RESULT_FILE).unlink(missing_ok=True)
 
 
 def _clear_profile(instance_id: int) -> None:
@@ -281,7 +299,8 @@ def _run(inst: Instance, cfg: dict) -> None:
 
         _clear_profile(iid)
         base = _dir(iid)
-        rendered = boot_config(cfg, planned["mods"], inst.name)
+        port = test_port()
+        rendered = boot_config(cfg, planned["mods"], inst.name, port)
         (base / "configs" / instance_service.CONFIG_FILENAME).write_text(
             json.dumps(rendered, indent=2), encoding="utf-8")
         with Session(get_engine()) as session:
@@ -289,6 +308,7 @@ def _run(inst: Instance, cfg: dict) -> None:
             launch = instance_service._launch_of(target.content)
         env = instance_service._desired_environment(inst, launch)
         env.pop("SERVER_PUBLIC_ADDRESS", None)
+        env["SERVER_BIND_PORT"] = env["SERVER_PUBLIC_PORT"] = str(port)
         sf = Path(config.settings.serverfiles_dir) / inst.branch
         mounts = [
             docker_service.mount_for(str(sf), "/reforger", read_only=True),
