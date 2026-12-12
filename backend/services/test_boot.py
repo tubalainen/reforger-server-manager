@@ -15,7 +15,7 @@ second, short-lived game server that:
 - runs at low CPU priority, one at a time across the stack, and is removed as
   soon as it is online or has failed.
 
-Seen on a real host (dockerlab, 2026-12-12): such a server goes online in about
+Seen on a real host (2026-12-12): such a server goes online in about
 25 seconds with a small mod and about 2.3 GB of memory; it needs the backend
 (with -noBackend the game does not start), and a fatal start ends the
 container with exit code 0, so the verdict is read from console.log.
