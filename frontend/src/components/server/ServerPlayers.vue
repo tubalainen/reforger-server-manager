@@ -146,12 +146,17 @@ const unlisted = computed(() => {
   if (!s || s.players == null) return 0
   return Math.max(0, s.players - (s.roster ? s.roster.length : 0))
 })
-const unlistedWhy = computed(() =>
-  props.stats?.roster_source === 'history'
-    ? 'A player who has just joined shows here within half a minute.'
-    : 'They joined before the part of the server log that is read here. '
-      + 'With the player history on (PLAYER_HISTORY_DAYS), everyone is listed.',
-)
+const unlistedWhy = computed(() => {
+  if (props.stats?.roster_source !== 'history') {
+    return 'They joined before the part of the server log that is read here. '
+      + 'With the player history on (PLAYER_HISTORY_DAYS), everyone is listed.'
+  }
+  const soon = 'A player who has just joined shows here within half a minute.'
+  // No one listed at all, for longer than that: the log has no join lines.
+  return props.stats.roster?.length
+    ? soon
+    : `${soon} If no one ever shows, this server build doesn’t print player names to its log.`
+})
 
 function joinedAt(p) {
   return p.connected_at ? `Joined ${new Date(p.connected_at).toLocaleString()}` : ''

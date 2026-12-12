@@ -1437,7 +1437,12 @@ def instance_stats(instance_id: int) -> dict:
         # and knows everyone still on, so its list is used when it has one. The
         # tail's is kept when it names more players: the history is off, has
         # not read this run yet, or ended its sessions on a log that went quiet.
-        saved = player_history.live_roster(instance_id, now=now)
+        # Only once the server is online: a restarted container runs before the
+        # game has made the new run's console.log, and until then the newest
+        # log on disk is the last run's, with everyone who was on at its end.
+        saved = None
+        if stats["server_state"] == STATE_ONLINE:
+            saved = player_history.live_roster(instance_id, now=now)
         if saved is not None and len(saved) >= len(stats["roster"]):
             stats["roster"] = saved
             stats["roster_source"] = "history"

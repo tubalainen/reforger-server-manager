@@ -1411,7 +1411,7 @@ def test_cpu_percent_caps_at_100_when_every_core_is_maxed():
 # instance_stats roster wiring (#126)
 # --------------------------------------------------------------------------- #
 
-def _stats_stubs(monkeypatch, log_text):
+def _stats_stubs(monkeypatch, log_text, state="online"):
     """Stub the Docker-facing pieces of instance_stats so only parsing runs."""
     from sqlmodel import Session
 
@@ -1428,7 +1428,7 @@ def _stats_stubs(monkeypatch, log_text):
     monkeypatch.setattr(instance_service, "_container_uptime_seconds", lambda _c: 123)
     monkeypatch.setattr(instance_service, "current_run_log_lines",
                         lambda _c, tail=None: [(None, ln) for ln in log_text.splitlines()])
-    monkeypatch.setattr(instance_service, "server_state", lambda _c, _t: "online")
+    monkeypatch.setattr(instance_service, "server_state", lambda _c, _t: state)
     monkeypatch.setattr(instance_service, "cpu_mem_for", lambda _id, _c: {})
 
 
@@ -1510,6 +1510,23 @@ def test_instance_stats_keeps_the_log_tail_when_it_names_more(monkeypatch):
         stats = instance_service.instance_stats(1)
         assert _names(stats["roster"]) == [(0, "Alice"), (1, "Bob")]
         assert stats["roster_source"] == "log"
+
+
+def test_instance_stats_lists_no_one_while_the_server_is_starting(monkeypatch):
+    # A restarted container runs before the game has made its new console.log:
+    # the newest log on disk is still the last run's, with whoever was on then.
+    _stats_stubs(monkeypatch, "  DEFAULT : loading\n", state="starting")
+    monkeypatch.setattr(instance_service.player_history, "live_roster",
+                        lambda _id, now=None: _listed("Alice", "Bob"))
+    # While starting, the mod download is read too, keyed on the container.
+    container = type("C", (), {"id": "c1", "attrs": {}})()
+    monkeypatch.setattr(instance_service.docker_service,
+                        "find_instance_container", lambda _id: container)
+    monkeypatch.setattr(instance_service.mod_download, "progress", lambda *a, **k: None)
+    stats = instance_service.instance_stats(1)
+    assert stats["server_state"] == "starting"
+    assert stats["roster"] == []
+    assert stats["roster_source"] == "log"
 
 
 def test_instance_stats_includes_the_perf_line(monkeypatch):

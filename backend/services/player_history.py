@@ -321,7 +321,9 @@ def live_roster(instance_id: int, now: datetime | None = None) -> list[dict] | N
     history removes those rows while the players are still on.
 
     None when there is nothing to go by: the history is off, or the current
-    run's log has not been read yet.
+    run's log has not been read yet. Ask only for a server that is online: one
+    that is still starting may not have made its new log yet, and the newest
+    log on disk is then the last run's.
     """
     if not enabled():
         return None
