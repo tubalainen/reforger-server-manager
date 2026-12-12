@@ -35,6 +35,7 @@ from services import (
     mod_download,
     mod_versions,
     pak_index,
+    player_history,
     ports,
     stages,
     start_guard,
@@ -142,9 +143,12 @@ STATS_LOG_ARG = "-logStats"
 # The roster (#126) is folded from join/leave lines that, unlike the periodic
 # stats line, appear once and never repeat — so a player who joined early scrolls
 # out of a 400-line tail on a busy server. Read a wider window when building the
-# roster so a whole typical session's joins stay visible. This is still bounded
-# (a very long, very chatty session can age a join out); the numeric count from
-# the stats line remains authoritative for how many are online.
+# roster so more of a session's joins stay visible. This is still bounded: a
+# modded server with eight players wrote 4000 lines in about an hour, and listed
+# one of them. So the player history's list is used when there is one (see
+# instance_stats), and this tail is what is left with the history turned off.
+# The numeric count from the stats line remains authoritative for how many are
+# online.
 ROSTER_LOG_TAIL = 4000
 
 # A server's container log is kept to this size. Docker's default is no limit
@@ -1387,6 +1391,9 @@ def instance_stats(instance_id: int) -> dict:
         # count is still right, but there are no names to list.
         "battleye": battleye,
         "roster": [],
+        # Where the roster came from: "history" (the player history, complete)
+        # or "log" (the log tail, which misses players who joined long ago).
+        "roster_source": "log",
         "server_fps": None,
         "server_mem_kb": None,
         # The full -logStats line, parsed for the "nerd stats" panel (#126).
@@ -1423,7 +1430,22 @@ def instance_stats(instance_id: int) -> dict:
                 _target_paths(instance_id, DATA_MODS), run_config,
                 roots=mod_versions.addon_roots(idir), pinned=pinned, names=names,
             )
-        stats["roster"] = parse_roster(log_lines, now=datetime.now(UTC))
+        now = datetime.now(UTC)
+        stats["roster"] = parse_roster(log_lines, now=now)
+        # The log tail loses a join after ROSTER_LOG_TAIL lines, about an hour
+        # on a busy server. The player history reads the whole run from disk
+        # and knows everyone still on, so its list is used when it has one. The
+        # tail's is kept when it names more players: the history is off, has
+        # not read this run yet, or ended its sessions on a log that went quiet.
+        # Only once the server is online: a restarted container runs before the
+        # game has made the new run's console.log, and until then the newest
+        # log on disk is the last run's, with everyone who was on at its end.
+        saved = None
+        if stats["server_state"] == STATE_ONLINE:
+            saved = player_history.live_roster(instance_id, now=now)
+        if saved is not None and len(saved) >= len(stats["roster"]):
+            stats["roster"] = saved
+            stats["roster_source"] = "history"
         for player in stats["roster"]:
             player["admin"] = bool(
                 admins & {player["steam_id"], player["identity_id"]} - {None}

@@ -2,6 +2,7 @@
 import os
 import shutil
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -206,3 +207,51 @@ def test_online_now_lists_open_sessions_and_where(instances_root):
     [p] = player_history.players()
     assert sorted(p["servers"]) == ["Arland", "Everon"]
     assert p["online_on"] == ["Arland"]
+
+
+# ---- who is on now, for a server's Players tab ----------------------------
+
+def test_live_roster_lists_who_is_on_however_long_ago_they_joined(instances_root):
+    # The roster used to be read from the last few thousand lines of Docker's
+    # log: a player who joined before those was counted but not listed.
+    iid = _server()
+    noise = [f"20:5{n % 10}:00.000 DEFAULT      : FPS: 60.0, Player: 1" for n in range(6000)]
+    _log(instances_root, iid, "2026-12-10_20-38-53", JOIN_A + PLAY_A + noise)
+    player_history.ingest()
+    now = datetime(2026, 12, 10, 21, 39, 37, 976000, tzinfo=UTC)
+    [p] = player_history.live_roster(iid, now=now)
+    assert (p["key"], p["name"], p["player_id"]) == ("rpl:0x00000000", "Matt the Medic", 1)
+    assert (p["identity_id"], p["steam_id"], p["platform"]) == (UUID_A, "76561198000000001", "PC")
+    assert (p["ip"], p["faction"]) == ("203.0.113.9", "#AR-Faction_USSR (USSR)")
+    assert p["online_seconds"] == 3600
+
+
+def test_live_roster_drops_a_player_who_left(instances_root):
+    iid = _server()
+    _log(instances_root, iid, "2026-12-10_20-38-53", JOIN_A + LEAVE_A)
+    player_history.ingest()
+    assert player_history.live_roster(iid) == []
+
+
+def test_live_roster_outlives_a_deleted_history(instances_root):
+    # Deleting the history removes the saved sessions, not the players.
+    iid = _server()
+    _log(instances_root, iid, "2026-12-10_20-38-53", JOIN_A)
+    player_history.ingest()
+    player_history.delete_history(iid)
+    assert [p["name"] for p in player_history.live_roster(iid)] == ["Matt the Medic"]
+
+
+def test_live_roster_has_nothing_to_go_by(instances_root, monkeypatch):
+    iid = _server()
+    assert player_history.live_roster(iid) is None  # no log yet
+    _log(instances_root, iid, "2026-12-10_20-38-53", JOIN_A)
+    assert player_history.live_roster(iid) is None  # not read yet
+    player_history.ingest()
+    # A restart: the new run's log is there, the next pass has not read it.
+    _log(instances_root, iid, "2026-12-11_03-00-04", ["03:00:05.000 DEFAULT      : hi"])
+    assert player_history.live_roster(iid) is None
+    player_history.ingest()
+    assert player_history.live_roster(iid) == []
+    monkeypatch.setattr(config.settings, "player_history_days", 0)
+    assert player_history.live_roster(iid) is None  # turned off
