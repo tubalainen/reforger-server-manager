@@ -26,7 +26,9 @@ from services import (
     instance_backup,
     instance_service,
     log_explain,
+    mod_check,
     rcon_admin,
+    test_boot,
 )
 from services.instance_service import InstanceError
 
@@ -404,6 +406,52 @@ async def mod_failures(instance_id: int, _user: str = Depends(auth.require_sessi
         return await asyncio.to_thread(instance_service.mod_failures, instance_id)
     except InstanceError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{instance_id}/mod-check")
+async def mod_check_state(instance_id: int, _user: str = Depends(auth.require_session)):
+    """The mod check (#270): mods held back, what it did, and the test boot."""
+    def read():
+        if not instance_service.exists(instance_id):
+            raise InstanceError("Server not found")
+        return {**mod_check.state(instance_id), "test_boot": test_boot.status(instance_id)}
+    try:
+        return await asyncio.to_thread(read)
+    except InstanceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{instance_id}/test-boot")
+async def start_test_boot(instance_id: int, _user: str = Depends(auth.require_session)):
+    """Start the server's mods on a throwaway server, read-only, beside it."""
+    try:
+        return await asyncio.to_thread(test_boot.start, instance_id)
+    except InstanceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except test_boot.TestBootError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.delete("/{instance_id}/test-boot")
+async def cancel_test_boot(instance_id: int, _user: str = Depends(auth.require_session)):
+    """Stop the test boot of this server, if it runs."""
+    return {"cancelled": await asyncio.to_thread(test_boot.cancel, instance_id)}
+
+
+@router.delete("/{instance_id}/mod-holds")
+async def release_mod_holds(
+    instance_id: int, mod_id: str | None = None, _user: str = Depends(auth.require_session),
+):
+    """Let a held-back mod (all of them without mod_id) follow the Workshop again.
+    It takes effect at the next start that updates mods."""
+    ids = None if mod_id is None else [mod_id.upper()]
+    released = await asyncio.to_thread(mod_check.clear_holds, instance_id, ids)
+    if released:
+        await asyncio.to_thread(
+            mod_check.add_event, instance_id, "released",
+            f"Released by hand: {', '.join(released)}. The next update start takes the "
+            "Workshop's newest release.", mods=released)
+    return {"released": released}
 
 
 @router.get("/{instance_id}/mods")

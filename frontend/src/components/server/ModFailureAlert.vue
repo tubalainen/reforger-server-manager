@@ -20,9 +20,11 @@ import {
 const props = defineProps({
   serverId: { type: [String, Number], required: true },
   failures: { type: Object, default: null },
+  // Whose failure: the server's last start, or a test boot (#270).
+  subject: { type: String, default: 'The last start' },
 })
 
-const headline = computed(() => failureHeadline(props.failures))
+const headline = computed(() => failureHeadline(props.failures, props.subject))
 const mods = computed(() => props.failures?.mods || [])
 // What there is to remove in the template: failing mods in it, or the template mods
 // that bring a failing one in.
@@ -109,7 +111,7 @@ const when = computed(() =>
       <pre class="small mb-0 mt-1 text-wrap">{{ failures.fatal.join('\n') }}</pre>
     </details>
 
-    <small class="d-block text-body-secondary mt-1">
+    <small v-if="failures.log" class="d-block text-body-secondary mt-1">
       From <code>{{ failures.log }}</code><template v-if="when">, {{ when }}</template>.
       Remove the failing mods from the template, or check their Workshop pages for a fix.
     </small>

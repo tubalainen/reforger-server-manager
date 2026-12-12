@@ -31,6 +31,7 @@ from services import (
     docker_service,
     fleet_history,
     load_order,
+    mod_check,
     mod_download,
     mod_versions,
     pak_index,
@@ -255,7 +256,21 @@ def _pin_mod_versions(inst: Instance, rendered: dict, mods_mode: str) -> None:
     latest = None
     if mods_mode == mod_versions.MODE_UPDATE:
         latest = mod_versions.latest_versions(mod_versions.config_mod_ids(rendered, unlocked=True))
-    report = mod_versions.pin_versions(rendered, mods_mode, installed, latest)
+    # Mods the mod check held back after a release of theirs broke a start (#270)
+    held = mod_check.holds(inst.id)
+    if held and latest is not None:
+        missing = [m for m in held if m not in latest]
+        if missing:
+            latest.update(mod_versions.latest_versions(missing))
+    needed = None
+    if held:
+        needed = mod_versions.with_installed_dependencies(
+            mod_versions.config_mod_ids(rendered), roots)
+    report = mod_versions.pin_versions(rendered, mods_mode, installed, latest, held, needed)
+    if mods_mode == mod_versions.MODE_UPDATE:
+        # Only an update start's: a freeze start in between (the crash monitor's)
+        # must not wipe what the failed update asked for.
+        mod_check.note_pins(inst.id, report)
     logger.info("Mods for %s (%s): %s", inst.name, mods_mode, mod_versions.summarise(report))
 
 
@@ -1159,6 +1174,7 @@ def delete_instance(instance_id: int, purge_data: bool = False) -> None:
     forget_cpu_sample(instance_id)
     forget_seen_running(instance_id)
     start_guard.clear(instance_id)
+    mod_check.forget(instance_id)
     with Session(get_engine()) as session:
         inst = session.get(Instance, instance_id)
         if inst:
@@ -1518,6 +1534,8 @@ def mod_failures(instance_id: int) -> dict:
     except OSError:
         return {"available": False, "failed": False}
     parsed = mod_failures_log.parse(text)
+    if not parsed["failed"] and not parsed["online"]:
+        log, text, parsed = _last_conclusive_log(instance_id, log, text, parsed)
     out = {"available": True, "failed": parsed["failed"], "online": parsed["online"],
            "log": log.relative_to(_profile_dir(instance_id)).as_posix(),
            "logged_at": log.stat().st_mtime, "template_id": template_id,
@@ -1529,6 +1547,46 @@ def mod_failures(instance_id: int) -> dict:
         cfg = json.loads((idir / "configs" / CONFIG_FILENAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cfg = {}
+    out.update(failure_report(text, parsed, cfg, idir))
+    return out
+
+
+# How many sessions back the failure box looks past ones that say nothing.
+CONCLUSIVE_LOOKBACK = 5
+
+
+def _last_conclusive_log(instance_id: int, log: Path, text: str, parsed: dict):
+    """A stopped server's newest session can be one cut short: the crash
+    monitor stopped a server that failed to start again and again, and the
+    session it stopped had not got as far as the error (seen on a real host,
+    2026-12-12). Then the newest session before it that says how it ended is
+    the one to read. Only then: a session the user cut short by stopping the
+    server must not bring back an older failure.
+    """
+    if container_status(instance_id) == "running" or not start_guard.given_up(instance_id):
+        return log, text, parsed
+    try:
+        logs = sorted((_profile_dir(instance_id) / "logs").glob("logs_*/console.log"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return log, text, parsed
+    for older in logs[1:CONCLUSIVE_LOOKBACK + 1]:
+        try:
+            older_text = load_order.read_head(older)
+        except OSError:
+            continue
+        older_parsed = mod_failures_log.parse(older_text)
+        if older_parsed["failed"] or older_parsed["online"]:
+            return older, older_text, older_parsed
+    return log, text, parsed
+
+
+def failure_report(text: str, parsed: dict, cfg: dict, idir: Path) -> dict:
+    """The mods a failed start's log blames, with their names and dependencies.
+
+    `cfg` is the config.json that start used and `idir` the server folder whose
+    mods it ran (a test boot runs a server's own mods with a config of its own).
+    """
     listed_ids = set(mod_versions.config_mod_ids(cfg))
     names: dict[str, str] = mod_failures_log.folder_names(text)
     listed: dict[str, str] = {}
@@ -1566,6 +1624,11 @@ def mod_failures(instance_id: int) -> dict:
         known = {m["modId"] for m in mods}
         mods += [m for m in mod_failures_log.script_failing_mods(errors, owners, names)
                  if m["modId"] not in known]
+    known = {m["modId"] for m in mods}
+    mods += [{"name": names.get(u["modId"]) or u["name"], "log_name": u["name"],
+              "modId": u["modId"], "needs": [], "knock_on": False,
+              "reason": "unavailable", "message": u["message"]}
+             for u in parsed.get("unavailable") or [] if u["modId"] not in known]
     template = mod_versions.config_mod_ids(cfg)
     pullers = mod_failures_log.pulled_in_by(
         [m["modId"] for m in mods if m["modId"]], template, deps)
@@ -1578,9 +1641,8 @@ def mod_failures(instance_id: int) -> dict:
         for r in m["needs"]:
             r["name"] = r["name"] or found.get(r["modId"])
             r["in_template"] = r["modId"] in listed_ids
-    out.update(mods=mods, script_errors=parsed["script_errors"], fatal=parsed["fatal"],
-               compile_errors=errors)
-    return out
+    return {"mods": mods, "script_errors": parsed["script_errors"], "fatal": parsed["fatal"],
+            "compile_errors": errors}
 
 
 def list_log_files(instance_id: int) -> list[dict]:
@@ -2445,8 +2507,10 @@ REDOWNLOAD_ALL = "all"
 def force_update_mods(instance_id: int) -> None:
     """Restart now with the template's mods at their newest release.
 
-    A stopped server is started: only a running server downloads mods.
+    A stopped server is started: only a running server downloads mods. Asked
+    for by hand, so mods the mod check held back follow the Workshop again.
     """
+    mod_check.clear_holds(instance_id)
     if container_status(instance_id) == "running":
         restart_instance(instance_id, update_mods=True)
     else:
@@ -2478,6 +2542,7 @@ def redownload_mods(instance_id: int, scope: str = REDOWNLOAD_TEMPLATE) -> dict:
     _remove_in_container(instance_id, idir, victims)
     logger.info("Deleted %d mod folder(s) of instance %s (%s) for a fresh download",
                 count, inst.name, "every mod" if scope == REDOWNLOAD_ALL else "its template's")
+    mod_check.clear_holds(instance_id)  # asked for by hand: the newest of everything
     start_instance(instance_id, update_mods=True)
     return {"removed_mods": count, "size_bytes": size, "files": files, "scope": scope}
 
@@ -2541,6 +2606,18 @@ def next_restart_label(inst: Instance, now: datetime | None = None) -> str | Non
     return nxt.strftime("%Y-%m-%d %H:%M") if nxt else None
 
 
+def exists(instance_id: int) -> bool:
+    with Session(get_engine()) as session:
+        return session.get(Instance, instance_id) is not None
+
+
+def wants_running(instance_id: int) -> bool:
+    """True while the server exists and is meant to be running."""
+    with Session(get_engine()) as session:
+        inst = session.get(Instance, instance_id)
+        return bool(inst and inst.desired_state == "running")
+
+
 def restart_instance(instance_id: int, update_mods: bool = False) -> None:
     """Stop then start an instance (used by the API and the scheduler)."""
     stop_instance(instance_id)
@@ -2564,6 +2641,9 @@ def restart_instances_for_branch(branch: str) -> list[str]:
     for inst in instances:
         if inst.desired_state != "running":
             continue
+        # Watched: a start that fails on the new build is tried once more with
+        # the mods at their newest release (#270).
+        before = mod_check.snapshot(inst.id)
         try:
             restart_instance(inst.id)
         except InstanceError as exc:
@@ -2572,6 +2652,7 @@ def restart_instances_for_branch(branch: str) -> list[str]:
                 inst.name, branch, exc,
             )
             continue
+        mod_check.watch_in_background(inst.id, mod_check.PLAN_NEWER, before)
         restarted.append(inst.name)
     return restarted
 
@@ -2612,6 +2693,9 @@ def _backup_at_rest(inst: Instance) -> None:
 
 
 def _scheduled_restart(inst: Instance, opts: dict) -> None:
+    # With mod updates on, the start is watched: when it fails and an updated
+    # mod is to blame, it is started again with that mod held back (#270).
+    before = mod_check.snapshot(inst.id) if inst.mod_auto_update else None
     try:
         if opts["backup"]:
             stop_instance(inst.id)
@@ -2622,6 +2706,9 @@ def _scheduled_restart(inst: Instance, opts: dict) -> None:
             restart_instance(inst.id, update_mods=inst.mod_auto_update)
     except InstanceError as exc:
         logger.warning("Scheduled restart of %s failed: %s", inst.name, exc)
+        return
+    if before is not None:
+        mod_check.watch_in_background(inst.id, mod_check.PLAN_ROLLBACK, before)
 
 
 def apply_scheduled_restarts() -> None:

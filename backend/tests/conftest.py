@@ -91,3 +91,19 @@ def logged_in(client):
         "/api/auth/login", json={"username": "testadmin", "password": "testpass-123"}
     )
     return client
+
+
+@pytest.fixture(autouse=True)
+def _no_mod_check_watch(monkeypatch):
+    """The mod check (#270) follows a start on a thread of its own for up to an
+    hour. Tests that restart servers must not leave one running into the next
+    test; the mod check's own tests call `watch` directly. Its bookkeeping file
+    lives in the shared data dir, where server ids start over at 1, so it is
+    cleared too."""
+    from services import mod_check
+
+    monkeypatch.setattr(mod_check, "watch_in_background", lambda *a, **k: None)
+    mod_check._watches.clear()
+    mod_check._asked.clear()
+    for f in (Path(config.settings.data_dir) / "instances").glob(f"*/{mod_check.FILENAME}"):
+        f.unlink(missing_ok=True)

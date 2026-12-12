@@ -48,7 +48,14 @@ _GPROJ = re.compile(r"gproj: '([^']*)' guid: '([0-9A-Fa-f]{16})'")
 _FOLDER_ID = re.compile(r"_([0-9A-Fa-f]{16})$")
 _FATAL = re.compile(
     r"Addon loading failed|Cannot create game!|Unable to initialize the game|Can't compile"
+    r"|addons are not downloadable"
 )
+# A mod the Workshop will not hand out (a release that does not exist, one
+# withdrawn, or not for this platform), seen on a real host (2026-12-12):
+# `BACKEND (E): Addon 62AEE76905899CDB (SM_ADMINTOOLS) - Addon is not supported on any platform!`
+# `BACKEND (E): 1 addons are not downloadable! Cannot start until they are removed from server config.`
+_UNAVAILABLE = re.compile(r"BACKEND\s*\(E\):\s*Addon ([0-9A-Fa-f]{16}) \(([^)]*)\) - (.+?)\s*$",
+                          re.MULTILINE)
 _ONLINE = re.compile(r"Entered online game state", re.IGNORECASE)
 _COMPILE_START = "Compiling Game scripts"
 # Where a script compile is over: the module loaded, the game is being made, or
@@ -234,7 +241,18 @@ def parse(text: str) -> dict:
         "script_errors": _script_errors(lines)[:SCRIPT_LINES],
         "compile_errors": compile_errors(lines)[:SCRIPT_LINES],
         "fatal": fatal[:FATAL_LINES],
+        "unavailable": unavailable(text),
     }
+
+
+def unavailable(text: str) -> list[dict]:
+    """Mods the backend refused to hand out: [{modId, name, message}]."""
+    out: list[dict] = []
+    for m in _UNAVAILABLE.finditer(text):
+        mid = m.group(1).upper()
+        if all(u["modId"] != mid for u in out):
+            out.append({"modId": mid, "name": m.group(2), "message": _clean(m.group(3))})
+    return out
 
 
 def failing_mods(parsed: dict, on_disk: set[str], listed: dict[str, str],
