@@ -50,6 +50,12 @@ export function compileErrorLines(failures) {
 // A knock-on: "Fails because WCS_Scopes failed to load: fix that one first."
 export function failureReason(mod) {
   if (mod?.reason === 'script') return scriptReason(mod)
+  if (mod?.reason === 'unavailable') {
+    return (
+      `The Workshop will not hand it out (${mod.message || 'no reason given'}). ` +
+      'Pick a release that exists, or remove it from the template.'
+    )
+  }
   const needs = mod?.needs || []
   if (!needs.length) return 'The engine could not add it.'
   if (mod.knock_on) {

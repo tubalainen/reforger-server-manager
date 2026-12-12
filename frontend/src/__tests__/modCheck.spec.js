@@ -37,3 +37,11 @@ describe('a hanging test server', () => {
     expect(testBootSummary({ result: 'stalled' })).toMatch(/^The test server stopped writing its log/)
   })
 })
+
+describe('a mod the Workshop will not give', () => {
+  it('says so', async () => {
+    const { failureReason } = await import('../modFailures')
+    expect(failureReason({ reason: 'unavailable', message: 'Addon is not supported on any platform!', needs: [] }))
+      .toBe('The Workshop will not hand it out (Addon is not supported on any platform!). Pick a release that exists, or remove it from the template.')
+  })
+})

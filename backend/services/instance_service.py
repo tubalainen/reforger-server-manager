@@ -1615,6 +1615,11 @@ def failure_report(text: str, parsed: dict, cfg: dict, idir: Path) -> dict:
         known = {m["modId"] for m in mods}
         mods += [m for m in mod_failures_log.script_failing_mods(errors, owners, names)
                  if m["modId"] not in known]
+    known = {m["modId"] for m in mods}
+    mods += [{"name": names.get(u["modId"]) or u["name"], "log_name": u["name"],
+              "modId": u["modId"], "needs": [], "knock_on": False,
+              "reason": "unavailable", "message": u["message"]}
+             for u in parsed.get("unavailable") or [] if u["modId"] not in known]
     template = mod_versions.config_mod_ids(cfg)
     pullers = mod_failures_log.pulled_in_by(
         [m["modId"] for m in mods if m["modId"]], template, deps)

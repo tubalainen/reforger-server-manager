@@ -319,3 +319,32 @@ def test_a_session_cut_short_by_the_stop_does_not_hide_the_failure(server_dir, m
     # While the server runs, its newest session is still going: nothing to show.
     monkeypatch.setattr(instance_service, "container_status", lambda i, *a: "running")
     assert instance_service.mod_failures(iid)["failed"] is False
+
+
+UNAVAILABLE_LOG = """\
+13:32:45.182 BACKEND   (E): Addon 62AEE76905899CDB (SM_ADMINTOOLS) - Addon is not supported on any platform!
+13:32:45.182 BACKEND   (E): 1 addons are not downloadable! Cannot start until they are removed from server config.
+13:32:45.182 BACKEND   (E): Failed to fetch addon details from workshop API! Repeat later or try different mods.
+13:32:45.380 ENGINE    (E): Unable to initialize the game
+"""
+
+
+def test_a_mod_the_workshop_will_not_give_is_named():
+    # Real host, 2026-12-12: a mod locked to a release that does not exist.
+    parsed = mod_failures.parse(UNAVAILABLE_LOG)
+    assert parsed["failed"] is True
+    assert parsed["unavailable"] == [{"modId": "62AEE76905899CDB", "name": "SM_ADMINTOOLS",
+                                      "message": "Addon is not supported on any platform!"}]
+
+
+def test_the_server_view_names_a_mod_the_workshop_will_not_give(server_dir):
+    iid, idir = server_dir
+    session = idir / "profile" / "logs" / "logs_2026-12-12_13-32-44"
+    session.mkdir(parents=True)
+    (session / "console.log").write_text(UNAVAILABLE_LOG)
+    (idir / "configs").mkdir(parents=True)
+    (idir / "configs" / instance_service.CONFIG_FILENAME).write_text(json.dumps({"game": {"mods": [
+        {"modId": "62AEE76905899CDB", "name": "SM Admin Tools", "version": "9.9.9"}]}}))
+    (mod,) = instance_service.mod_failures(iid)["mods"]
+    assert mod["reason"] == "unavailable" and mod["name"] == "SM Admin Tools"
+    assert mod["in_template"] is True and mod["message"].startswith("Addon is not supported")
