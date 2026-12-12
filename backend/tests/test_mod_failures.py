@@ -294,3 +294,28 @@ def test_no_log_yet(server_dir):
 def test_the_endpoint(logged_in, monkeypatch):
     monkeypatch.setattr(instance_service, "mod_failures", lambda i: {"available": False, "failed": False})
     assert logged_in.get("/api/instances/1/mod-failures").json() == {"available": False, "failed": False}
+
+
+def test_a_session_cut_short_by_the_stop_does_not_hide_the_failure(server_dir, monkeypatch):
+    """Seen on a real host: the crash monitor stopped a server that failed to
+    start again and again; its newest session was killed before the error."""
+    import os
+
+    iid, idir = server_dir
+    logs = idir / "profile" / "logs"
+    failed = logs / "logs_2026-12-12_14-03-38"
+    failed.mkdir(parents=True)
+    (failed / "console.log").write_bytes(COMPILE_FIXTURE.read_bytes())
+    cut = logs / "logs_2026-12-12_14-03-44"
+    cut.mkdir(parents=True)
+    (cut / "console.log").write_text("14:03:44.102 ENGINE       : Addon dirs:\n")
+    os.utime(failed / "console.log", (1000, 1000))
+    os.utime(cut / "console.log", (2000, 2000))
+
+    monkeypatch.setattr(instance_service, "container_status", lambda i, *a: "exited")
+    out = instance_service.mod_failures(iid)
+    assert out["failed"] is True and out["log"].startswith("logs/logs_2026-12-12_14-03-38")
+
+    # While the server runs, its newest session is still going: nothing to show.
+    monkeypatch.setattr(instance_service, "container_status", lambda i, *a: "running")
+    assert instance_service.mod_failures(iid)["failed"] is False

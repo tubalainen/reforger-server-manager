@@ -1526,6 +1526,8 @@ def mod_failures(instance_id: int) -> dict:
     except OSError:
         return {"available": False, "failed": False}
     parsed = mod_failures_log.parse(text)
+    if not parsed["failed"] and not parsed["online"]:
+        log, text, parsed = _last_conclusive_log(instance_id, log, text, parsed)
     out = {"available": True, "failed": parsed["failed"], "online": parsed["online"],
            "log": log.relative_to(_profile_dir(instance_id)).as_posix(),
            "logged_at": log.stat().st_mtime, "template_id": template_id,
@@ -1539,6 +1541,35 @@ def mod_failures(instance_id: int) -> dict:
         cfg = {}
     out.update(failure_report(text, parsed, cfg, idir))
     return out
+
+
+# How many sessions back the failure box looks past ones that say nothing.
+CONCLUSIVE_LOOKBACK = 5
+
+
+def _last_conclusive_log(instance_id: int, log: Path, text: str, parsed: dict):
+    """A stopped server's newest session can be one cut short: the crash
+    monitor stopped a server that failed to start again and again, and the
+    session it stopped had not got as far as the error (seen on a real host,
+    2026-12-12). Then the newest session before it that says how it ended is
+    the one to read. Not while the server runs: that session is still going.
+    """
+    if container_status(instance_id) == "running":
+        return log, text, parsed
+    try:
+        logs = sorted((_profile_dir(instance_id) / "logs").glob("logs_*/console.log"),
+                      key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return log, text, parsed
+    for older in logs[1:CONCLUSIVE_LOOKBACK + 1]:
+        try:
+            older_text = load_order.read_head(older)
+        except OSError:
+            continue
+        older_parsed = mod_failures_log.parse(older_text)
+        if older_parsed["failed"] or older_parsed["online"]:
+            return older, older_text, older_parsed
+    return log, text, parsed
 
 
 def failure_report(text: str, parsed: dict, cfg: dict, idir: Path) -> dict:
